@@ -957,9 +957,14 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const v = parseFloat(e.target.value);
         this._call("volume_set", { volume_level: v / VOLUME_MAX });
     }
+    /** Whether the amplifier is powered on (not off/standby/unavailable). */
+    get _isOn() {
+        const state = this._entity?.state ?? "unavailable";
+        return state !== "off" && state !== "standby" && state !== "unavailable";
+    }
     /** Whether the volume control (knob or slider) is currently interactive. */
     get _volumeDisabled() {
-        return this._fixedVolume;
+        return this._fixedVolume || !this._isOn;
     }
     /** Effective volume in Rotel units (0–96), preferring the live drag preview. */
     get _effectiveVolume() {
@@ -991,9 +996,16 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         }
         this._volumeDebounceTimer = setTimeout(() => {
             this._volumeDebounceTimer = null;
-            if (this._fixedVolume)
+            if (this._fixedVolume || !this._isOn) {
+                this._volumePreview = null;
                 return;
+            }
             this._call("volume_set", { volume_level: volume / VOLUME_MAX });
+            // Clear the preview once committed — but keep it during an active drag so
+            // the knob does not flicker back to the (not yet updated) hass value.
+            if (this._knobPointerId === null) {
+                this._volumePreview = null;
+            }
         }, VOLUME_DEBOUNCE_MS);
     }
     _onKnobPointerDown(e) {
@@ -1037,11 +1049,14 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
     }
     /** Immediately dispatch the pending preview value (used on pointer release). */
     _flushVolume() {
+        const hadPending = this._volumeDebounceTimer !== null;
         if (this._volumeDebounceTimer) {
             clearTimeout(this._volumeDebounceTimer);
             this._volumeDebounceTimer = null;
         }
-        if (this._volumePreview !== null && !this._fixedVolume) {
+        // Only send if the debounced call has not already fired, to avoid a
+        // duplicate volume_set on the single Rotel TCP connection.
+        if (hadPending && this._volumePreview !== null && !this._fixedVolume && this._isOn) {
             this._call("volume_set", { volume_level: this._volumePreview / VOLUME_MAX });
         }
         this._volumePreview = null;
@@ -1054,6 +1069,43 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         // Update the preview instantly; the debounced volume_set is scheduled so a
         // single wheel burst does not flood the Rotel TCP connection.
         this._previewVolume(this._effectiveVolume + direction);
+    }
+    /** Keyboard support for accessibility (Arrow/Page/Home/End). */
+    _onKnobKeyDown(e) {
+        if (this._volumeDisabled)
+            return;
+        let delta = 0;
+        switch (e.key) {
+            case "ArrowUp":
+            case "ArrowRight":
+                delta = 1;
+                break;
+            case "ArrowDown":
+            case "ArrowLeft":
+                delta = -1;
+                break;
+            case "PageUp":
+                delta = 10;
+                break;
+            case "PageDown":
+                delta = -10;
+                break;
+            case "Home":
+                this._previewVolume(0);
+                e.preventDefault();
+                this._flushVolume();
+                return;
+            case "End":
+                this._previewVolume(VOLUME_MAX);
+                e.preventDefault();
+                this._flushVolume();
+                return;
+            default:
+                return;
+        }
+        e.preventDefault();
+        this._previewVolume(this._effectiveVolume + delta);
+        this._flushVolume();
     }
     /** Debounce helper for settings changes */
     _debounceSetting(entityId, callback, delay = 300) {
@@ -1151,7 +1203,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
                 </div>
                 <div class="vfd-line2">${this._renderVfdLine2(this.hass, on, toneBypassState, bassState, trebleState)}</div>
               </div>
-              ${this._renderVolumeControl(effectiveVolume, fixedVolume)}
+              ${this._renderVolumeControl(effectiveVolume, fixedVolume, on)}
             </div>
           <div class="rotel-panel">
             <div class="source-grid">
@@ -1205,19 +1257,20 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         return `VOL ${Math.round(volume)}`;
     }
     /** Render either the rotary knob or the classic slider based on config. */
-    _renderVolumeControl(effectiveVolume, fixedVolume) {
+    _renderVolumeControl(effectiveVolume, fixedVolume, on) {
+        const disabled = fixedVolume || !on;
         const mode = this._config?.volume_control ?? "knob";
         if (mode === "slider") {
             return b `
         <input class="volume-slider" type="range" min="0" max=${VOLUME_MAX} step="1"
           .value=${String(effectiveVolume)}
-          ?disabled=${fixedVolume} @input=${this._setVolume} />
+          ?disabled=${disabled} @input=${this._setVolume} />
       `;
         }
-        return this._renderKnob(effectiveVolume, fixedVolume);
+        return this._renderKnob(effectiveVolume, disabled);
     }
     /** Render the Rotel RA-1572 style rotary volume knob (SVG + pointer/wheel). */
-    _renderKnob(effectiveVolume, fixedVolume) {
+    _renderKnob(effectiveVolume, disabled) {
         const clamped = this._clampVolume(effectiveVolume);
         const fraction = clamped / VOLUME_MAX;
         // Rotation range: -135° (min) .. +135° (max)
@@ -1228,18 +1281,19 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const dash = arc * fraction;
         return b `
       <div
-        class="knob ${fixedVolume ? "disabled" : ""}"
+        class="knob ${disabled ? "disabled" : ""}"
         role="slider"
         tabindex="0"
         aria-valuemin=${0}
         aria-valuemax=${VOLUME_MAX}
         aria-valuenow=${clamped}
-        aria-disabled=${fixedVolume ? "true" : "false"}
+        aria-disabled=${disabled ? "true" : "false"}
         @pointerdown=${this._onKnobPointerDown}
         @pointermove=${this._onKnobPointerMove}
         @pointerup=${this._onKnobPointerUp}
         @pointercancel=${this._onKnobPointerUp}
         @wheel=${this._onKnobWheel}
+        @keydown=${this._onKnobKeyDown}
       >
         <svg class="knob-svg" viewBox="0 0 120 120" aria-hidden="true">
           <defs>

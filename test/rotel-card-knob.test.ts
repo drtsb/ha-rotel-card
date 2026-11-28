@@ -178,4 +178,88 @@ describe("rotel-amplifier-card rotary knob", () => {
     // 0.5 * 96 = 48 → fraction 0.5 → angle -135 + 135 = 0
     expect(indicator.getAttribute("transform")).toBe("rotate(0 60 60)");
   });
+
+  it("disables the knob when the amplifier is off", async () => {
+    const { card } = await createCard({}, { state: "off" });
+
+    const knob = query(card, ".knob");
+    expect(knob.classList.contains("disabled")).toBe(true);
+    expect(knob.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("does not send volume commands from the knob while the amplifier is off", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { state: "off" });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -1 }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("clears the preview after a wheel change so external state is reflected", async () => {
+    vi.useFakeTimers();
+    const { card, hass } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -1 }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+
+    // Simulate an external volume change reported by hass.
+    hass.states[ENTITY].attributes.volume_level = 0.9;
+    card.hass = { ...hass } as HomeAssistant;
+    await card.updateComplete;
+
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 86");
+    vi.useRealTimers();
+  });
+
+  it("does not duplicate volume_set on pointer up after the debounce already fired", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(pointerEvent("pointerdown", { clientY: 200 }));
+    knob.dispatchEvent(pointerEvent("pointermove", { clientY: 190 }));
+    await card.updateComplete;
+
+    // Let the debounced call fire during the drag pause.
+    await vi.advanceTimersByTimeAsync(200);
+    const afterDebounce = callService.mock.calls.length;
+    expect(afterDebounce).toBe(1);
+
+    knob.dispatchEvent(pointerEvent("pointerup", { clientY: 190 }));
+    expect(callService.mock.calls.length).toBe(afterDebounce);
+    vi.useRealTimers();
+  });
+
+  it("supports keyboard arrows to change volume", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).toHaveBeenCalledTimes(1);
+    expect(callService).toHaveBeenCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 49 / 96,
+    });
+    vi.useRealTimers();
+  });
+
+  it("does not respond to keyboard when the knob is disabled", async () => {
+    const { card, callService } = await createCard({}, { fixed_volume: true });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).not.toHaveBeenCalled();
+  });
 });
