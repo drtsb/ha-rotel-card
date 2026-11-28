@@ -101,6 +101,9 @@ var editor$9 = {
 	entity: "Entity",
 	model: "Model",
 	theme: "Theme",
+	volume_control: "Volume control",
+	volume_control_knob: "Rotary knob",
+	volume_control_slider: "Slider",
 	show_settings: "Show settings panel",
 	hide_volume: "Hide volume controls",
 	theme_silver: "Silver",
@@ -156,6 +159,9 @@ var editor$8 = {
 	entity: "Entität",
 	model: "Modell",
 	theme: "Design",
+	volume_control: "Lautstärkeregelung",
+	volume_control_knob: "Drehregler",
+	volume_control_slider: "Schieberegler",
 	show_settings: "Einstellungsbereich anzeigen",
 	hide_volume: "Lautstärkeregelung ausblenden",
 	theme_silver: "Silber",
@@ -211,6 +217,9 @@ var editor$7 = {
 	entity: "Entité",
 	model: "Modèle",
 	theme: "Thème",
+	volume_control: "Réglage du volume",
+	volume_control_knob: "Bouton rotatif",
+	volume_control_slider: "Curseur",
 	show_settings: "Afficher le panneau de réglages",
 	hide_volume: "Masquer les contrôles de volume",
 	theme_silver: "Argent",
@@ -266,6 +275,9 @@ var editor$6 = {
 	entity: "Entidad",
 	model: "Modelo",
 	theme: "Tema",
+	volume_control: "Control de volumen",
+	volume_control_knob: "Perilla giratoria",
+	volume_control_slider: "Deslizador",
 	show_settings: "Mostrar panel de ajustes",
 	hide_volume: "Ocultar controles de volumen",
 	theme_silver: "Plata",
@@ -321,6 +333,9 @@ var editor$5 = {
 	entity: "Entità",
 	model: "Modello",
 	theme: "Tema",
+	volume_control: "Controllo volume",
+	volume_control_knob: "Manopola rotativa",
+	volume_control_slider: "Cursore",
 	show_settings: "Mostra pannello impostazioni",
 	hide_volume: "Nascondi controlli volume",
 	theme_silver: "Argento",
@@ -376,6 +391,9 @@ var editor$4 = {
 	entity: "Entiteit",
 	model: "Model",
 	theme: "Thema",
+	volume_control: "Volumebediening",
+	volume_control_knob: "Draaiknop",
+	volume_control_slider: "Schuifregelaar",
 	show_settings: "Instellingenpaneel tonen",
 	hide_volume: "Volumebediening verbergen",
 	theme_silver: "Zilver",
@@ -431,6 +449,9 @@ var editor$3 = {
 	entity: "Encja",
 	model: "Model",
 	theme: "Motyw",
+	volume_control: "Regulacja głośności",
+	volume_control_knob: "Pokrętło",
+	volume_control_slider: "Suwak",
 	show_settings: "Pokaż panel ustawień",
 	hide_volume: "Ukryj sterowanie głośnością",
 	theme_silver: "Srebrny",
@@ -486,6 +507,9 @@ var editor$2 = {
 	entity: "Entidade",
 	model: "Modelo",
 	theme: "Tema",
+	volume_control: "Controle de volume",
+	volume_control_knob: "Botão rotativo",
+	volume_control_slider: "Deslizador",
 	show_settings: "Mostrar painel de configurações",
 	hide_volume: "Ocultar controles de volume",
 	theme_silver: "Prata",
@@ -541,6 +565,9 @@ var editor$1 = {
 	entity: "实体",
 	model: "型号",
 	theme: "主题",
+	volume_control: "音量控制",
+	volume_control_knob: "旋钮",
+	volume_control_slider: "滑块",
 	show_settings: "显示设置面板",
 	hide_volume: "隐藏音量控制",
 	theme_silver: "银色",
@@ -596,6 +623,9 @@ var editor = {
 	entity: "Сущность",
 	model: "Модель",
 	theme: "Тема",
+	volume_control: "Регулятор громкости",
+	volume_control_knob: "Круглая ручка",
+	volume_control_slider: "Ползунок",
 	show_settings: "Показать панель настроек",
 	hide_volume: "Скрыть управление громкостью",
 	theme_silver: "Серебро",
@@ -722,6 +752,10 @@ let RotelCardEditor = class RotelCardEditor extends i {
             { value: "champagne", label: t("theme_champagne") },
             { value: "minimal", label: t("theme_minimal") },
         ];
+        const volumeControlOptions = [
+            { value: "knob", label: t("volume_control_knob") },
+            { value: "slider", label: t("volume_control_slider") },
+        ];
         const schema = [
             { name: "entity", selector: { entity: { domain: "media_player" } } },
             { name: "model", selector: { text: {} } },
@@ -730,6 +764,15 @@ let RotelCardEditor = class RotelCardEditor extends i {
                 selector: {
                     select: {
                         options: themeOptions,
+                        mode: "dropdown",
+                    },
+                },
+            },
+            {
+                name: "volume_control",
+                selector: {
+                    select: {
+                        options: volumeControlOptions,
                         mode: "dropdown",
                     },
                 },
@@ -772,6 +815,10 @@ RotelCardEditor = __decorate([
 window.customCardEditors = window.customCardEditors || {};
 window.customCardEditors["rotel-amplifier-card"] = "rotel-card-editor";
 
+/** Maximum volume in Rotel units (0–96 scale). */
+const VOLUME_MAX = 96;
+/** Debounce before sending volume changes to HA (protects the single Rotel TCP connection). */
+const VOLUME_DEBOUNCE_MS = 175;
 const FIXED_VOLUME_ATTRIBUTES = [
     "fixed_volume",
     "fixedVolume",
@@ -794,8 +841,16 @@ function isFixedVolumeActive(attrs) {
 let RotelAmplifierCard = class RotelAmplifierCard extends i {
     constructor() {
         super(...arguments);
+        /** Local volume preview (0–96) shown while the knob is being dragged. */
+        this._volumePreview = null;
         /** Debounce timer for source selection to avoid spamming HA */
         this._sourceSelectTimer = null;
+        /** Debounce timer for volume changes coming from the rotary knob. */
+        this._volumeDebounceTimer = null;
+        /** Pointer drag tracking for the rotary knob. */
+        this._knobPointerId = null;
+        this._knobStartY = 0;
+        this._knobStartVolume = 0;
         /** Debounce timers for settings sliders */
         this._settingsDebounceTimers = new Map();
     }
@@ -844,7 +899,11 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         return { entity: "media_player.rotel", show_name: true, show_volume: true, show_inputs: true };
     }
     shouldUpdate(changed) {
-        return !!this._config && (changed.has("hass") || changed.has("_config"));
+        if (!this._config)
+            return false;
+        // Re-render on hass/config changes and on the local knob preview so the
+        // VFD display and knob indicator update instantly while dragging.
+        return changed.has("hass") || changed.has("_config") || changed.has("_volumePreview");
     }
     updated(changed) {
         super.updated(changed);
@@ -858,6 +917,10 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (this._sourceSelectTimer) {
             clearTimeout(this._sourceSelectTimer);
             this._sourceSelectTimer = null;
+        }
+        if (this._volumeDebounceTimer) {
+            clearTimeout(this._volumeDebounceTimer);
+            this._volumeDebounceTimer = null;
         }
         for (const timer of this._settingsDebounceTimers.values()) {
             clearTimeout(timer);
@@ -892,7 +955,105 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (this._fixedVolume)
             return;
         const v = parseFloat(e.target.value);
-        this._call("volume_set", { volume_level: v / 96 });
+        this._call("volume_set", { volume_level: v / VOLUME_MAX });
+    }
+    /** Whether the volume control (knob or slider) is currently interactive. */
+    get _volumeDisabled() {
+        return this._fixedVolume;
+    }
+    /** Effective volume in Rotel units (0–96), preferring the live drag preview. */
+    get _effectiveVolume() {
+        const attrs = this._entity?.attributes ?? {};
+        const level = attrs.volume_level ?? 0;
+        const base = Math.round(level * VOLUME_MAX);
+        if (this._volumePreview !== null)
+            return this._volumePreview;
+        return base;
+    }
+    /** Clamp a raw value into the 0–96 Rotel range. */
+    _clampVolume(value) {
+        if (Number.isNaN(value))
+            return 0;
+        return Math.min(VOLUME_MAX, Math.max(0, Math.round(value)));
+    }
+    /** Update the local preview and schedule a debounced volume_set call. */
+    _previewVolume(value) {
+        if (this._volumeDisabled)
+            return;
+        const clamped = this._clampVolume(value);
+        this._volumePreview = clamped;
+        this._scheduleVolumeSet(clamped);
+    }
+    /** Debounced dispatch of volume_set to protect the single Rotel TCP connection. */
+    _scheduleVolumeSet(volume) {
+        if (this._volumeDebounceTimer) {
+            clearTimeout(this._volumeDebounceTimer);
+        }
+        this._volumeDebounceTimer = setTimeout(() => {
+            this._volumeDebounceTimer = null;
+            if (this._fixedVolume)
+                return;
+            this._call("volume_set", { volume_level: volume / VOLUME_MAX });
+        }, VOLUME_DEBOUNCE_MS);
+    }
+    _onKnobPointerDown(e) {
+        if (this._volumeDisabled)
+            return;
+        const target = e.currentTarget;
+        this._knobPointerId = e.pointerId;
+        this._knobStartY = e.clientY;
+        this._knobStartVolume = this._effectiveVolume;
+        if (target) {
+            try {
+                target.setPointerCapture(e.pointerId);
+            }
+            catch {
+                /* ignore capture errors in non-browser environments */
+            }
+        }
+        e.preventDefault();
+    }
+    _onKnobPointerMove(e) {
+        if (this._volumeDisabled || this._knobPointerId !== e.pointerId)
+            return;
+        // Upward drag increases volume; downward decreases. ~1.2 units per pixel.
+        const delta = (this._knobStartY - e.clientY) * 1.2;
+        this._previewVolume(this._knobStartVolume + delta);
+        e.preventDefault();
+    }
+    _onKnobPointerUp(e) {
+        if (this._knobPointerId !== e.pointerId)
+            return;
+        const target = e.currentTarget;
+        try {
+            target.releasePointerCapture(e.pointerId);
+        }
+        catch {
+            /* ignore */
+        }
+        this._knobPointerId = null;
+        // Flush any pending debounced change immediately on release.
+        this._flushVolume();
+    }
+    /** Immediately dispatch the pending preview value (used on pointer release). */
+    _flushVolume() {
+        if (this._volumeDebounceTimer) {
+            clearTimeout(this._volumeDebounceTimer);
+            this._volumeDebounceTimer = null;
+        }
+        if (this._volumePreview !== null && !this._fixedVolume) {
+            this._call("volume_set", { volume_level: this._volumePreview / VOLUME_MAX });
+        }
+        this._volumePreview = null;
+    }
+    _onKnobWheel(e) {
+        if (this._volumeDisabled)
+            return;
+        e.preventDefault();
+        const direction = e.deltaY < 0 ? 1 : -1;
+        // Update the preview instantly; the debounced volume_set is scheduled so a
+        // single wheel burst does not flood the Rotel TCP connection.
+        this._previewVolume(this._effectiveVolume + direction);
     }
     /** Debounce helper for settings changes */
     _debounceSetting(entityId, callback, delay = 300) {
@@ -929,6 +1090,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const state = e?.state ?? "unavailable";
         const attrs = e?.attributes ?? {};
         const volume = attrs.volume_level ?? 0;
+        const effectiveVolume = this._effectiveVolume;
         const source = attrs.source ?? "—";
         const sources = attrs.source_list ?? [];
         const muted = !!attrs.is_volume_muted;
@@ -985,13 +1147,12 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
               <div class="vfd-display ${on ? "" : "off"}" aria-label=${`${source} ${this._volumeStatus(this.hass, volume, muted, fixedVolume)}`}>
                 <div class="vfd-line1">
                   <span class="vfd-source">${source.toUpperCase()}</span>
-                  <span class="vfd-volume">${this._volumeStatus(this.hass, volume, muted, fixedVolume)}</span>
+                  <span class="vfd-volume">${this._volumeStatusFromValue(this.hass, effectiveVolume, muted, fixedVolume)}</span>
                 </div>
                 <div class="vfd-line2">${this._renderVfdLine2(this.hass, on, toneBypassState, bassState, trebleState)}</div>
               </div>
-            <input type="range" min="0" max="96" step="1" .value=${String(Math.round(volume * 96))}
-              ?disabled=${fixedVolume} @input=${this._setVolume} />
-          </div>
+              ${this._renderVolumeControl(effectiveVolume, fixedVolume)}
+            </div>
           <div class="rotel-panel">
             <div class="source-grid">
               ${displaySources.map((s) => b `
@@ -1033,11 +1194,78 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
     `;
     }
     _volumeStatus(hass, volume, muted, fixedVolume) {
+        return this._volumeStatusFromValue(hass, Math.round(volume * 96), muted, fixedVolume);
+    }
+    /** Volume status string from an already-computed 0–96 value. */
+    _volumeStatusFromValue(hass, volume, muted, fixedVolume) {
         if (muted)
             return localize(hass, "card", "mute").toUpperCase();
         if (fixedVolume)
             return localize(hass, "card", "volume_fixed").toUpperCase();
-        return `VOL ${Math.round(volume * 96)}`;
+        return `VOL ${Math.round(volume)}`;
+    }
+    /** Render either the rotary knob or the classic slider based on config. */
+    _renderVolumeControl(effectiveVolume, fixedVolume) {
+        const mode = this._config?.volume_control ?? "knob";
+        if (mode === "slider") {
+            return b `
+        <input class="volume-slider" type="range" min="0" max=${VOLUME_MAX} step="1"
+          .value=${String(effectiveVolume)}
+          ?disabled=${fixedVolume} @input=${this._setVolume} />
+      `;
+        }
+        return this._renderKnob(effectiveVolume, fixedVolume);
+    }
+    /** Render the Rotel RA-1572 style rotary volume knob (SVG + pointer/wheel). */
+    _renderKnob(effectiveVolume, fixedVolume) {
+        const clamped = this._clampVolume(effectiveVolume);
+        const fraction = clamped / VOLUME_MAX;
+        // Rotation range: -135° (min) .. +135° (max)
+        const angle = -135 + fraction * 270;
+        const radius = 52;
+        const circumference = 2 * Math.PI * radius;
+        const arc = circumference * 0.75; // 270° of the 360° ring is the active track
+        const dash = arc * fraction;
+        return b `
+      <div
+        class="knob ${fixedVolume ? "disabled" : ""}"
+        role="slider"
+        tabindex="0"
+        aria-valuemin=${0}
+        aria-valuemax=${VOLUME_MAX}
+        aria-valuenow=${clamped}
+        aria-disabled=${fixedVolume ? "true" : "false"}
+        @pointerdown=${this._onKnobPointerDown}
+        @pointermove=${this._onKnobPointerMove}
+        @pointerup=${this._onKnobPointerUp}
+        @pointercancel=${this._onKnobPointerUp}
+        @wheel=${this._onKnobWheel}
+      >
+        <svg class="knob-svg" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <radialGradient id="knob-metal" cx="38%" cy="32%" r="75%">
+              <stop offset="0%" stop-color="var(--knob-highlight, #f4f4f4)"></stop>
+              <stop offset="55%" stop-color="var(--knob-mid, #c2c2c2)"></stop>
+              <stop offset="100%" stop-color="var(--knob-low, #8a8a8a)"></stop>
+            </radialGradient>
+          </defs>
+          <!-- Recessed blue halo ring track -->
+          <circle class="knob-ring-track" cx="60" cy="60" r=${radius}
+            fill="none" stroke-width="6"
+            stroke-dasharray=${`${arc} ${circumference}`}></circle>
+          <!-- Active progress arc -->
+          <circle class="knob-ring-progress" cx="60" cy="60" r=${radius}
+            fill="none" stroke-width="6"
+            stroke-dasharray=${`${dash} ${circumference}`}></circle>
+          <!-- Metal knob body -->
+          <circle class="knob-body" cx="60" cy="60" r="44" fill="url(#knob-metal)"></circle>
+          <!-- Indicator mark, rotated with the volume -->
+          <g class="knob-indicator" transform=${`rotate(${angle} 60 60)`}>
+            <rect class="knob-mark" x="58" y="20" width="4" height="14" rx="2"></rect>
+          </g>
+        </svg>
+      </div>
+    `;
     }
     _formatToneValue(value) {
         if (value > 0)
@@ -1344,6 +1572,69 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
       input[type=range] { width: 100%; }
       input[type=range][disabled] { opacity: 0.4; cursor: not-allowed; }
 
+      /* Rotary volume knob (Rotel RA-1572 style) */
+      .knob {
+        width: 108px;
+        height: 108px;
+        touch-action: none;
+        cursor: ns-resize;
+        user-select: none;
+        -webkit-user-select: none;
+        outline: none;
+      }
+      .knob:focus-visible {
+        outline: 2px solid var(--rotel-accent, #c9a227);
+        outline-offset: 4px;
+        border-radius: 50%;
+      }
+      .knob-svg { width: 100%; height: 100%; display: block; }
+      .knob-ring-track {
+        stroke: #0a1a2a;
+        stroke-linecap: round;
+        transform: rotate(135deg);
+        transform-origin: 60px 60px;
+      }
+      .knob-ring-progress {
+        stroke: #1e90ff;
+        stroke-linecap: round;
+        transform: rotate(135deg);
+        transform-origin: 60px 60px;
+        filter: drop-shadow(0 0 3px rgba(30, 144, 255, 0.85));
+        transition: stroke-dasharray 0.08s linear;
+      }
+      .knob-body {
+        stroke: var(--rotel-border, #999);
+        stroke-width: 1;
+        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+      }
+      .knob-mark { fill: var(--rotel-accent, #c9a227); }
+      .knob.disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      .knob.disabled .knob-ring-progress {
+        stroke: #2a4a66;
+        filter: none;
+      }
+      .knob.disabled .knob-mark { fill: var(--rotel-text-muted, #888); }
+
+      /* Theme-specific knob metal gradients */
+      :host([data-theme="black"]) {
+        --knob-highlight: #4a4a4a;
+        --knob-mid: #2a2a2a;
+        --knob-low: #111111;
+      }
+      :host([data-theme="champagne"]) {
+        --knob-highlight: #f7ead6;
+        --knob-mid: #d8bd97;
+        --knob-low: #a9895f;
+      }
+      :host([data-theme="minimal"]) {
+        --knob-highlight: #ffffff;
+        --knob-mid: #f0f0f0;
+        --knob-low: #d0d0d0;
+      }
+
       /* Rotel-style source selector panel */
       .rotel-panel {
         background: var(--rotel-panel-bg, linear-gradient(135deg, #d4d4d4 0%, #b8b8b8 100%));
@@ -1509,6 +1800,9 @@ __decorate([
 __decorate([
     r$1()
 ], RotelAmplifierCard.prototype, "_config", void 0);
+__decorate([
+    r$1()
+], RotelAmplifierCard.prototype, "_volumePreview", void 0);
 RotelAmplifierCard = __decorate([
     t$1("rotel-amplifier-card")
 ], RotelAmplifierCard);

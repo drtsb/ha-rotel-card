@@ -4,6 +4,7 @@ import { fireEvent } from "custom-card-helpers";
 import { localize } from "./localize/localize";
 
 type ThemePreset = "silver" | "black" | "champagne" | "minimal";
+type VolumeControl = "slider" | "knob";
 
 interface RotelCardConfig {
   type: string;
@@ -12,6 +13,7 @@ interface RotelCardConfig {
   show_settings?: boolean;
   hide_volume?: boolean;
   theme?: ThemePreset;
+  volume_control?: VolumeControl;
   settings_entities?: {
     bass?: string;
     treble?: string;
@@ -81,6 +83,11 @@ export class RotelCardEditor extends LitElement {
       { value: "minimal", label: t("theme_minimal") },
     ];
 
+    const volumeControlOptions = [
+      { value: "knob", label: t("volume_control_knob") },
+      { value: "slider", label: t("volume_control_slider") },
+    ];
+
     const schema: FormSchema[] = [
       { name: "entity", selector: { entity: { domain: "media_player" } } },
       { name: "model", selector: { text: {} } },
@@ -89,6 +96,15 @@ export class RotelCardEditor extends LitElement {
         selector: {
           select: {
             options: themeOptions,
+            mode: "dropdown",
+          },
+        },
+      },
+      {
+        name: "volume_control",
+        selector: {
+          select: {
+            options: volumeControlOptions,
             mode: "dropdown",
           },
         },
