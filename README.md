@@ -1,6 +1,6 @@
-<div align="center"><img src="logo.png" alt="Rotel Card Logo"></div>
+<div align="center"><img src="logo.svg" alt="Rotel Card Logo" width="420"></div>
 
-# <img src="icon.png" alt="Rotel Card" width="32" height="32" align="middle"> Rotel Card for Home Assistant
+# <img src="icon.svg" alt="Rotel Card" width="32" height="32" align="middle"> Rotel Card for Home Assistant
 
 [![Created by AI](https://img.shields.io/badge/Created_by-AI-8A2BE2.svg)](https://github.com/drtsb/ha-rotel-card)
 [![Coverage](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/drtsb/5e769a47fbc65bc9181cb2140eaed0d5/raw/rotel-card-coverage.json)](https://github.com/drtsb/ha-rotel-card/actions)
