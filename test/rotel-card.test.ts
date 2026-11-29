@@ -197,7 +197,7 @@ describe("rotel-amplifier-card", () => {
   });
 
   it("disables the volume slider and mutes button in fixed volume / pass-through mode", async () => {
-    const { card } = await createCard({}, { fixed_volume: true });
+    const { card } = await createCard({ volume_control: "slider" }, { fixed_volume: true });
 
     const slider = query<HTMLInputElement>(card, 'input[type="range"]');
     expect(slider).toBeDefined();
@@ -220,7 +220,7 @@ describe("rotel-amplifier-card", () => {
   });
 
   it("enables the volume controls when fixed volume is not active", async () => {
-    const { card } = await createCard();
+    const { card } = await createCard({ volume_control: "slider" });
 
     expect(query<HTMLInputElement>(card, 'input[type="range"]').disabled).toBe(false);
     const mute = query(card, ".header-controls .rotel-btn.mute");
@@ -228,7 +228,7 @@ describe("rotel-amplifier-card", () => {
   });
 
   it("does not send volume commands while fixed volume is active", async () => {
-    const { card, callService } = await createCard({}, { fixed_volume: true });
+    const { card, callService } = await createCard({ volume_control: "slider" }, { fixed_volume: true });
 
     const slider = query<HTMLInputElement>(card, 'input[type="range"]');
     slider.value = "0.5";
@@ -421,7 +421,7 @@ describe("rotel-amplifier-card", () => {
   });
 
   it("sends volume_set with 0-1 scale when slider changed", async () => {
-    const { card, callService } = await createCard();
+    const { card, callService } = await createCard({ volume_control: "slider" });
 
     const slider = query<HTMLInputElement>(card, 'input[type="range"]');
     slider.value = "48";

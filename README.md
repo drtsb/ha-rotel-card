@@ -97,6 +97,7 @@ theme_variables:
 | `entity` | `string` | Yes | Main `media_player` entity for your Rotel amplifier (e.g., `media_player.rotel_amplifier`) |
 | `name` | `string` | No | Custom card title. Defaults to the entity's `friendly_name` |
 | `theme` | `string` | No | Built-in theme preset: `silver` (default), `black`, `champagne`, `minimal` |
+| `volume_control` | `string` | No | Volume control style: `knob` (Rotel RA-1572 rotary knob, default) or `slider` |
 | `show_settings` | `boolean` | No | Show/hide the slide-out additional settings panel (`true`/`false`, default `true`) |
 | `tone_bypass_entity` | `string` | No | Entity for Tone Bypass control (`switch`/`binary_sensor` depending on integration) |
 | `bass_entity` | `string` | No | Entity for Bass adjustment (`number`/`select`) |
