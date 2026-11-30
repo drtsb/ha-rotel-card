@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
-import { normalizeLanguageCode } from "../src/localize/localize";
+import { localize, getLanguage, getAvailableLanguages, isLanguageSupported, normalizeLanguageCode } from "../src/localize/localize";
 
 const LANGUAGES_DIR = path.resolve(__dirname, "../src/localize/languages");
 const LANGUAGE_FILES = [
@@ -125,6 +125,69 @@ describe("localization", () => {
       expect(normalizeLanguageCode("EN")).toBe("en");
       expect(normalizeLanguageCode("DE")).toBe("de");
       expect(normalizeLanguageCode("ZH-HANS")).toBe("zh-Hans");
+    });
+  });
+
+  describe("getLanguage", () => {
+    it("reads locale.language from hass", () => {
+      expect(getLanguage({ locale: { language: "de" } } as any)).toBe("de");
+    });
+
+    it("falls back to hass.language", () => {
+      expect(getLanguage({ language: "fr" } as any)).toBe("fr");
+    });
+
+    it("defaults to en when hass has no language info", () => {
+      expect(getLanguage({} as any)).toBe("en");
+    });
+  });
+
+  describe("localize", () => {
+    const en = { locale: { language: "en" }, language: "en", states: {}, callService: vi.fn() } as any;
+
+    it("returns the translation key when the namespace is missing", () => {
+      expect(localize(en, "nonexistent_ns" as any, "some_key")).toBe("some_key");
+    });
+
+    it("returns the translation key when the key is missing in all languages", () => {
+      expect(localize(en, "card", "does_not_exist")).toBe("does_not_exist");
+    });
+
+    it("interpolates params into translations", () => {
+      expect(localize(en, "card", "more_sources", { count: 5 })).toBe("+5 more");
+    });
+
+    it("leaves unknown params unreplaced", () => {
+      expect(localize(en, "card", "more_sources", { nope: 1 })).toBe("+{count} more");
+    });
+  });
+
+  describe("getAvailableLanguages", () => {
+    it("returns all supported languages including en", () => {
+      const langs = getAvailableLanguages();
+      expect(langs).toContain("en");
+      expect(langs).toContain("ru");
+      expect(langs).toContain("zh-Hans");
+      expect(langs.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("isLanguageSupported", () => {
+    it("returns true for supported languages", () => {
+      expect(isLanguageSupported("en")).toBe(true);
+      expect(isLanguageSupported("de")).toBe(true);
+      expect(isLanguageSupported("ru")).toBe(true);
+    });
+
+    it("returns true for regional variants of supported languages", () => {
+      expect(isLanguageSupported("pt-BR")).toBe(true);
+      expect(isLanguageSupported("zh-CN")).toBe(true);
+    });
+
+    it("returns false for unsupported languages", () => {
+      expect(isLanguageSupported("ja")).toBe(false);
+      expect(isLanguageSupported("ko")).toBe(false);
+      expect(isLanguageSupported("")).toBe(false);
     });
   });
 });

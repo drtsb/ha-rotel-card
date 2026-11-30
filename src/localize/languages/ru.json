@@ -25,6 +25,7 @@
   "editor": {
     "entity": "Сущность",
     "model": "Модель",
+    "model_helper": "Модель усилителя",
     "theme": "Тема",
     "volume_control": "Регулятор громкости",
     "volume_control_knob": "Круглая ручка",

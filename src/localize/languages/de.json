@@ -25,6 +25,7 @@
   "editor": {
     "entity": "Entität",
     "model": "Modell",
+    "model_helper": "Modell des Verstärkers",
     "theme": "Design",
     "volume_control": "Lautstärkeregelung",
     "volume_control_knob": "Drehregler",

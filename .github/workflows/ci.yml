@@ -1,0 +1,87 @@
+name: CI — PR Coverage Regression Gate
+
+on:
+  pull_request:
+    branches:
+      - "main"
+
+jobs:
+  coverage-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies (PR)
+        run: npm ci
+
+      - name: Run coverage on PR branch
+        run: npm run coverage
+
+      - name: Save PR coverage summary
+        run: cp coverage/coverage-summary.json coverage-pr.json
+
+      - name: Checkout base branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.base_ref }}
+          path: base_repo
+
+      - name: Install dependencies (base)
+        working-directory: base_repo
+        run: npm ci
+
+      - name: Run coverage on base branch
+        working-directory: base_repo
+        run: npm run coverage
+
+      - name: Compare coverage and fail on regression
+        env:
+          PR_COVERAGE_FILE: coverage/coverage-summary.json
+          BASE_COVERAGE_FILE: base_repo/coverage/coverage-summary.json
+        run: |
+          node <<'EOF'
+          const fs = require("fs");
+          const pr = JSON.parse(fs.readFileSync(process.env.PR_COVERAGE_FILE, "utf8"));
+          const base = JSON.parse(fs.readFileSync(process.env.BASE_COVERAGE_FILE, "utf8"));
+
+          const prLines = pr.total.lines.pct;
+          const prStmts = pr.total.statements.pct;
+          const baseLines = base.total.lines.pct;
+          const baseStmts = base.total.statements.pct;
+
+          const deltaLines = (prLines - baseLines).toFixed(2);
+          const deltaStmts = (prStmts - baseStmts).toFixed(2);
+
+          let lines = `## Coverage Regression Gate\n\n| Metric | Base | PR | Delta |\n|---|---:|---:|---:|\n| Lines | ${baseLines}% | ${prLines}% | ${deltaLines >= 0 ? "+" : ""}${deltaLines}% |\n| Statements | ${baseStmts}% | ${prStmts}% | ${deltaStmts >= 0 ? "+" : ""}${deltaStmts}% |\n`;
+          console.log(lines);
+
+          const summary = [
+            "# Coverage Regression Gate",
+            "",
+            `| Metric | Base | PR | Delta |`,
+            `|---|---:|---:|---:|`,
+            `| Lines | ${baseLines}% | ${prLines}% | ${deltaLines >= 0 ? "+" : ""}${deltaLines}% |`,
+            `| Statements | ${baseStmts}% | ${prStmts}% | ${deltaStmts >= 0 ? "+" : ""}${deltaStmts}% |`,
+            "",
+          ].join("\n");
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+
+          const prCov = Math.min(prLines, prStmts);
+          const baseCov = Math.min(baseLines, baseStmts);
+
+          if (prCov < baseCov) {
+            const msg = `Coverage regression detected: PR coverage ${prCov.toFixed(2)}% is lower than base coverage ${baseCov.toFixed(2)}%.`;
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\n**ERROR:** ${msg}\n`);
+            console.error(msg);
+            process.exit(1);
+          }
+
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\nNo coverage regression. PR coverage is not lower than base.\n`);
+          EOF

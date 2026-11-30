@@ -100,6 +100,7 @@ var settings$9 = {
 var editor$9 = {
 	entity: "Entity",
 	model: "Model",
+	model_helper: "Model of the amplifier",
 	theme: "Theme",
 	volume_control: "Volume control",
 	volume_control_knob: "Rotary knob",
@@ -158,6 +159,7 @@ var settings$8 = {
 var editor$8 = {
 	entity: "Entität",
 	model: "Modell",
+	model_helper: "Modell des Verstärkers",
 	theme: "Design",
 	volume_control: "Lautstärkeregelung",
 	volume_control_knob: "Drehregler",
@@ -216,6 +218,7 @@ var settings$7 = {
 var editor$7 = {
 	entity: "Entité",
 	model: "Modèle",
+	model_helper: "Modèle de l'amplificateur",
 	theme: "Thème",
 	volume_control: "Réglage du volume",
 	volume_control_knob: "Bouton rotatif",
@@ -274,6 +277,7 @@ var settings$6 = {
 var editor$6 = {
 	entity: "Entidad",
 	model: "Modelo",
+	model_helper: "Modelo del amplificador",
 	theme: "Tema",
 	volume_control: "Control de volumen",
 	volume_control_knob: "Perilla giratoria",
@@ -332,6 +336,7 @@ var settings$5 = {
 var editor$5 = {
 	entity: "Entità",
 	model: "Modello",
+	model_helper: "Modello dell'amplificatore",
 	theme: "Tema",
 	volume_control: "Controllo volume",
 	volume_control_knob: "Manopola rotativa",
@@ -390,6 +395,7 @@ var settings$4 = {
 var editor$4 = {
 	entity: "Entiteit",
 	model: "Model",
+	model_helper: "Model van de versterker",
 	theme: "Thema",
 	volume_control: "Volumebediening",
 	volume_control_knob: "Draaiknop",
@@ -448,6 +454,7 @@ var settings$3 = {
 var editor$3 = {
 	entity: "Encja",
 	model: "Model",
+	model_helper: "Model wzniacza",
 	theme: "Motyw",
 	volume_control: "Regulacja głośności",
 	volume_control_knob: "Pokrętło",
@@ -506,6 +513,7 @@ var settings$2 = {
 var editor$2 = {
 	entity: "Entidade",
 	model: "Modelo",
+	model_helper: "Modelo do amplificador",
 	theme: "Tema",
 	volume_control: "Controle de volume",
 	volume_control_knob: "Botão rotativo",
@@ -564,6 +572,7 @@ var settings$1 = {
 var editor$1 = {
 	entity: "实体",
 	model: "型号",
+	model_helper: "放大器型号",
 	theme: "主题",
 	volume_control: "音量控制",
 	volume_control_knob: "旋钮",
@@ -622,6 +631,7 @@ var settings = {
 var editor = {
 	entity: "Сущность",
 	model: "Модель",
+	model_helper: "Модель усилителя",
 	theme: "Тема",
 	volume_control: "Регулятор громкости",
 	volume_control_knob: "Круглая ручка",
@@ -1357,6 +1367,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (on) {
             return b `<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
         }
+        /* v8 ignore next — unreachable: on===false returns above, on===true returns READY above */
         return b `<div class="vfd-line2"></div>`;
     }
     _renderNumberSetting(label, stateObj, entityId) {

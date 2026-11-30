@@ -25,6 +25,7 @@
   "editor": {
     "entity": "Entiteit",
     "model": "Model",
+    "model_helper": "Model van de versterker",
     "theme": "Thema",
     "volume_control": "Volumebediening",
     "volume_control_knob": "Draaiknop",
