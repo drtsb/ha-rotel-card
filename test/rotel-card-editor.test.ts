@@ -98,6 +98,39 @@ describe("rotel-card-editor", () => {
     editor.valueChanged({ detail: { value: { model: "X" } } } as CustomEvent);
     expect(spy).not.toHaveBeenCalled();
   });
+
+  it("does not dispatch config-changed when the changed value is falsy", async () => {
+    const editor = await createEditor();
+    const spy = vi.fn();
+    editor.addEventListener("config-changed", spy);
+    editor.valueChanged({ detail: { value: undefined } } as CustomEvent);
+    editor.valueChanged({ detail: {} } as CustomEvent);
+    editor.valueChanged({ detail: { value: null } } as CustomEvent);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("computeLabel falls back to the schema name when hass is not set", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    expect(editor.computeLabel({ name: "entity" })).toBe("entity");
+    expect(editor.computeLabel({ name: "model" })).toBe("model");
+  });
+
+  it("computeLabel resolves settings entity labels via the settings_entities branch", async () => {
+    const editor = await createEditor({ ...CONFIG, show_settings: true });
+    expect(editor.computeLabel({ name: "settings_entities.bass" })).toBe("Bass entity");
+    expect(editor.computeLabel({ name: "settings_entities.tone_bypass" })).toBe("Tone Bypass entity");
+  });
+
+  it("computeHelper returns undefined when hass is not set", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    expect(editor.computeHelper({ name: "entity" })).toBeUndefined();
+  });
+
+  it("computeHelper returns undefined when the helper key is missing in every language", async () => {
+    const editor = await createEditor(CONFIG);
+    expect(editor.computeHelper({ name: "theme" })).toBeUndefined();
+    expect(editor.computeHelper({ name: "model" })).toBeUndefined();
+  });
 });
 
 describe("rotel-amplifier-card getConfigElement", () => {

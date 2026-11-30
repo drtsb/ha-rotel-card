@@ -1,0 +1,540 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { elementUpdated, fixture, fixtureCleanup, html } from "@open-wc/testing/pure";
+import type { HomeAssistant } from "custom-card-helpers";
+import { RotelAmplifierCard } from "../src/rotel-amplifier-card";
+
+const ENTITY = "media_player.rotel";
+const BASS_ENTITY = "number.rotel_bass";
+
+interface StateOptions {
+  state?: string;
+  volume_level?: number;
+  source?: string;
+  source_list?: string[];
+  is_volume_muted?: boolean;
+  fixed_volume?: boolean | string | number;
+  model?: string;
+  device_model?: string;
+  friendly_name?: string;
+  bass?: { state: string | number };
+}
+
+function createHass(options: StateOptions = {}) {
+  const attributes: Record<string, unknown> = {
+    volume_level: options.volume_level ?? 0.35,
+    source: options.source ?? "CD",
+    source_list: options.source_list ?? ["CD", "AUX", "TUNER", "PHONO"],
+    is_volume_muted: options.is_volume_muted ?? false,
+    model: options.model ?? "RA-1572",
+    friendly_name: options.friendly_name ?? "Rotel Amplifier",
+  };
+  if (options.fixed_volume !== undefined) attributes.fixed_volume = options.fixed_volume;
+
+  const callService = vi.fn().mockResolvedValue(undefined);
+
+  const states: Record<string, unknown> = {
+    [ENTITY]: {
+      entity_id: ENTITY,
+      state: options.state ?? "on",
+      attributes,
+      last_changed: "2024-01-01T00:00:00+00:00",
+      last_updated: "2024-01-01T00:00:00+00:00",
+      context: { id: "test", parent_id: null, user_id: null },
+    },
+  };
+
+  if (options.bass) {
+    states[BASS_ENTITY] = {
+      entity_id: BASS_ENTITY,
+      state: String(options.bass.state),
+      attributes: { min: -10, max: 10, step: 1 },
+      last_changed: "2024-01-01T00:00:00+00:00",
+      last_updated: "2024-01-01T00:00:00+00:00",
+      context: { id: "test", parent_id: null, user_id: null },
+    };
+  }
+
+  const hass = { states, callService } as unknown as HomeAssistant;
+  return { hass, callService };
+}
+
+function shadow(card: RotelAmplifierCard): ParentNode {
+  return card.shadowRoot as unknown as ParentNode;
+}
+
+function query<T extends Element = Element>(card: RotelAmplifierCard, selector: string): T {
+  const el = shadow(card).querySelector<T>(selector);
+  if (!el) throw new Error(`Element not found: ${selector}`);
+  return el;
+}
+
+function queryOptional<T extends Element = Element>(card: RotelAmplifierCard, selector: string): T | null {
+  return shadow(card).querySelector<T>(selector);
+}
+
+async function createCard(
+  config: Record<string, unknown> = {},
+  options: StateOptions = {},
+): Promise<{ card: RotelAmplifierCard; hass: HomeAssistant; callService: ReturnType<typeof vi.fn> }> {
+  const { hass, callService } = createHass(options);
+  const card = new RotelAmplifierCard() as RotelAmplifierCard;
+
+  card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY, ...config });
+  card.hass = hass;
+
+  await fixture(html`${card}`);
+  await elementUpdated(card);
+
+  return { card, hass, callService };
+}
+
+function pointerEvent(type: string, init: Partial<PointerEventInit> = {}): PointerEvent {
+  return new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, ...init });
+}
+
+afterEach(() => {
+  fixtureCleanup();
+  vi.restoreAllMocks();
+});
+
+describe("rotel-amplifier-card config & edge cases", () => {
+  it("throws when setConfig is called without an entity", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    expect(() => card.setConfig({ type: "custom:rotel-amplifier-card" } as never)).toThrow(
+      "entity is required",
+    );
+  });
+
+  it("shouldUpdate returns false when config is not set", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    // @ts-ignore - accessing protected method for test
+    expect(card.shouldUpdate(new Map())).toBe(false);
+  });
+
+  it("treats fixed_volume as active when the attribute is a truthy string", async () => {
+    const { card, callService } = await createCard(
+      { volume_control: "slider" },
+      { fixed_volume: "on", volume_level: 0.5 },
+    );
+
+    const slider = query<HTMLInputElement>(card, 'input[type="range"]');
+    expect(slider.disabled).toBe(true);
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
+
+    slider.value = "48";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("treats fixed_volume as active when the attribute is a nonzero number", async () => {
+    const { card } = await createCard({}, { fixed_volume: 1, volume_level: 0.5 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
+    expect(query(card, ".knob").classList.contains("disabled")).toBe(true);
+  });
+
+  it("treats fixed_volume as inactive when the attribute is zero", async () => {
+    const { card } = await createCard({}, { fixed_volume: 0, volume_level: 0.5 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 48");
+    expect(query(card, ".knob").classList.contains("disabled")).toBe(false);
+  });
+
+  it("treats fixed_volume as inactive when the attribute is the string 'off'", async () => {
+    const { card } = await createCard({}, { fixed_volume: "off", volume_level: 0.5 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 48");
+    expect(query(card, ".knob").classList.contains("disabled")).toBe(false);
+  });
+
+  it("shows READY on line 2 when the amplifier is on without tone/level settings", async () => {
+    const { card } = await createCard({}, { state: "on" });
+    const line2 = queryOptional(card, ".vfd-line2 .vfd-ready");
+    expect(line2?.textContent?.trim()).toBe("READY");
+  });
+
+  it("shows line 2 empty when off even though on-branch READY exists", async () => {
+    const { card } = await createCard({}, { state: "off" });
+    const line2 = query(card, ".vfd-line2");
+    expect(line2.textContent?.trim()).toBe("");
+  });
+
+  it("renders source truncation notice when more than 12 sources are listed", async () => {
+    const many = ["CD", "AUX", "TUNER", "PHONO", "USB", "BT", "NET", "TV", "SAT", "DAB", "FM", "AM", "EXTRA"];
+    const { card } = await createCard({}, { source_list: many });
+
+    expect(query(card, ".source-truncation").textContent).toContain("+1 more");
+    const sources = queryAllSources(card);
+    expect(sources.length).toBe(12);
+  });
+
+  it("does not send volume_set from the debounced timer when the amp is turned off mid-debounce", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 1 }));
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+
+    hass.states[ENTITY].state = "off";
+    card.hass = { ...hass } as HomeAssistant;
+    await card.updateComplete;
+
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).not.toHaveBeenCalled();
+    expect(query(card, ".vfd-display").classList.contains("off")).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("flushVolume with no pending debounce does not send a command", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    // @ts-ignore - accessing private method for test
+    card._flushVolume();
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("disconnects and clears all debounce timers", async () => {
+    vi.useFakeTimers();
+    const { card } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 1 }));
+    await card.updateComplete;
+
+    card.disconnectedCallback();
+    expect(callServiceTimersPending(card)).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("renders the volume label translation when not muted or fixed", async () => {
+    const { card } = await createCard({}, { volume_level: 0.25 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 24");
+  });
+});
+
+describe("rotel-amplifier-card keyboard volume", () => {
+  it("sets volume to 0 and flushes on Home key", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).toHaveBeenCalledTimes(1);
+    expect(callService).toHaveBeenCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 0,
+    });
+    vi.useRealTimers();
+  });
+
+  it("sets volume to 96 and flushes on End key", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).toHaveBeenCalledTimes(1);
+    expect(callService).toHaveBeenCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 1,
+    });
+    vi.useRealTimers();
+  });
+
+  it("ignores unknown keys on the knob", async () => {
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "F1", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("decreases volume by one on ArrowDown/ArrowLeft", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).toHaveBeenCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 47 / 96,
+    });
+    vi.useRealTimers();
+  });
+
+  it("increments by ten on PageUp and decrements by ten on PageDown", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenLastCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 58 / 96,
+    });
+
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenLastCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 38 / 96,
+    });
+    vi.useRealTimers();
+  });
+
+  it("does not respond to keyboard when the knob is disabled", async () => {
+    const { card, callService } = await createCard({}, { fixed_volume: true });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+
+    expect(callService).not.toHaveBeenCalled();
+  });
+});
+
+describe("rotel-amplifier-card branch coverage", () => {
+  it("treats fixed_volume 'false' string as inactive", async () => {
+    const { card } = await createCard({}, { fixed_volume: "false", volume_level: 0.5 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 48");
+  });
+
+  it("treats fixed_volume '0' string as inactive", async () => {
+    const { card } = await createCard({}, { fixed_volume: "0", volume_level: 0.5 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 48");
+  });
+
+  it("_onKnobPointerDown with no currentTarget does not throw", async () => {
+    const { card } = await createCard({}, { volume_level: 0.0 });
+    // @ts-ignore - accessing private handler directly
+    card._onKnobPointerDown(pointerEvent("pointerdown", { clientY: 100 }));
+    // @ts-ignore
+    card._knobPointerId = null;
+  });
+
+  it("ignores pointer move from a different pointer id", async () => {
+    const { card } = await createCard({}, { volume_level: 0.5 });
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(pointerEvent("pointerdown", { pointerId: 1, clientY: 100 }));
+    knob.dispatchEvent(pointerEvent("pointermove", { pointerId: 2, clientY: 50 }));
+    await card.updateComplete;
+    // @ts-ignore
+    expect(card._volumePreview).toBeNull();
+    // @ts-ignore
+    card._knobPointerId = null;
+  });
+
+  it("ignores pointer up from a different pointer id", async () => {
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(pointerEvent("pointerdown", { pointerId: 1, clientY: 100 }));
+    knob.dispatchEvent(pointerEvent("pointerup", { pointerId: 2, clientY: 100 }));
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+    // @ts-ignore
+    card._knobPointerId = null;
+  });
+
+  it("debounces repeated settings changes on the same entity", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: 0 } },
+    );
+    const slider = query(card, "ha-slider") as HTMLInputElement;
+    slider.value = "1";
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    slider.value = "2";
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenLastCalledWith("number", "set_value", {
+      entity_id: BASS_ENTITY,
+      value: 2,
+    });
+    vi.useRealTimers();
+  });
+
+  it("clears pending source select and settings timers on disconnect", async () => {
+    vi.useFakeTimers();
+    const { card } = await createCard({}, { volume_level: 0.5 });
+
+    // @ts-ignore
+    card._sourceSelectTimer = setTimeout(() => {}, 300);
+    // @ts-ignore
+    card._settingsDebounceTimers.set("number.rotel_bass", setTimeout(() => {}, 300));
+    // @ts-ignore
+    expect(card._sourceSelectTimer).not.toBeNull();
+    // @ts-ignore
+    expect(card._settingsDebounceTimers.size).toBe(1);
+
+    card.disconnectedCallback();
+    // @ts-ignore
+    expect(card._sourceSelectTimer).toBeNull();
+    // @ts-ignore
+    expect(card._settingsDebounceTimers.size).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("applyThemeVariables does nothing when there is no ha-card in shadow root", async () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY, custom_theme_vars: { "--rotel-text": "#fff" } });
+    // @ts-ignore
+    card.applyThemeVariables();
+    expect(() => card.applyThemeVariables()).not.toThrow();
+  });
+
+  it("applyThemeVariables ignores non-object custom_theme_vars", async () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    // @ts-ignore
+    card._config = { entity: ENTITY, custom_theme_vars: "not-an-object" as never };
+    // @ts-ignore
+    expect(() => card.applyThemeVariables()).not.toThrow();
+  });
+
+  it("getCardSize returns the base size when show_settings is off", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY, show_settings: false });
+    // @ts-ignore
+    expect(card.getCardSize()).toBe(4);
+  });
+
+  it("getCardSize returns the base size when settings_entities is empty", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({
+      type: "custom:rotel-amplifier-card",
+      entity: ENTITY,
+      show_settings: true,
+      settings_entities: {},
+    });
+    // @ts-ignore
+    expect(card.getCardSize()).toBe(4);
+  });
+
+  it("increases volume on ArrowRight", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenLastCalledWith("media_player", "volume_set", {
+      entity_id: ENTITY,
+      volume_level: 49 / 96,
+    });
+    vi.useRealTimers();
+  });
+
+  it("renders an unavailable number setting without crashing", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: "unavailable" } },
+    );
+    const slider = query(card, "ha-slider");
+    expect(slider).toBeDefined();
+    expect(query(card, ".setting-item.unavailable")).not.toBeNull();
+  });
+});
+
+describe("rotel-amplifier-card remaining branches", () => {
+  it("getStubConfig returns the stub config", () => {
+    const stub = RotelAmplifierCard.getStubConfig();
+    expect(stub.entity).toBe("media_player.rotel");
+    expect(stub.show_name).toBe(true);
+  });
+
+  it("_selectSource clears an existing timer on rapid repeat clicks", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({ source: "CD" });
+
+    const cdButton = Array.from(queryAll<HTMLButtonElement>(card, ".rotel-btn")).find(
+      (btn) => btn.closest(".source-item")?.querySelector(".source-label")?.textContent?.trim() === "CD",
+    );
+    expect(cdButton).toBeDefined();
+    cdButton!.click();
+    cdButton!.click(); // second click within 300ms clears the pending timer
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("_scheduleVolumeSet clears an existing timer on rapid wheel bursts", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -1 }));
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -1 }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("fixed_volume boolean false keeps volume enabled", async () => {
+    const { card } = await createCard({}, { fixed_volume: false, volume_level: 0.5 });
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 48");
+    expect(query(card, ".knob").classList.contains("disabled")).toBe(false);
+  });
+
+  it("_flushVolume sends nothing when fixed volume becomes active mid-debounce", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard({}, { volume_level: 0.5 });
+
+    const knob = query(card, ".knob");
+    knob.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 1 }));
+    await card.updateComplete;
+
+    hass.states[ENTITY].attributes.fixed_volume = true;
+    card.hass = { ...hass } as HomeAssistant;
+    await card.updateComplete;
+
+    // @ts-ignore
+    card._flushVolume();
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_flushVolume sends nothing when there is no preview", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    card._volumeDebounceTimer = setTimeout(() => {}, 175);
+    // @ts-ignore
+    card._volumePreview = null;
+    card._flushVolume();
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
+
+function queryAll<T extends Element = Element>(card: RotelAmplifierCard, selector: string): NodeListOf<T> {
+  const els = shadow(card).querySelectorAll<T>(selector);
+  if (!els.length) throw new Error(`Elements not found: ${selector}`);
+  return els;
+}
+
+function queryAllSources(card: RotelAmplifierCard): Element[] {
+  return Array.from(shadow(card).querySelectorAll(".source-item"));
+}
+
+function callServiceTimersPending(card: RotelAmplifierCard): boolean {
+  // @ts-ignore
+  return card._volumeDebounceTimer !== null || card._sourceSelectTimer !== null;
+}
