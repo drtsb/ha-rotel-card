@@ -37,6 +37,7 @@ interface RotelCardConfig {
     dimmer?: string;
     tone_bypass?: string;
   };
+  fixed_volume_sources?: string[];
 }
 
 const FIXED_VOLUME_ATTRIBUTES = [
@@ -161,7 +162,31 @@ export class RotelAmplifierCard extends LitElement {
   }
 
   private get _fixedVolume(): boolean {
-    return isFixedVolumeActive(this._entity?.attributes ?? {});
+    return this._isVolumeFixed(this._entity);
+  }
+
+  /** Determine whether the active source has a fixed (pass-through) volume level. */
+  private _isVolumeFixed(stateObj: any): boolean {
+    const attrs = (stateObj?.attributes ?? {}) as Record<string, unknown>;
+    // Primary: explicit boolean attribute from ha-rotel-integration >= 0.6.0
+    if (attrs.is_volume_fixed === true) return true;
+
+    // Secondary: list/map of fixed-volume sources
+    const fixedSources = attrs.fixed_volume_sources ?? attrs.fixedVolumeSources ?? attrs.fixed_volume_inputs;
+    const currentSource = attrs.source;
+    if (Array.isArray(fixedSources) && currentSource != null) {
+      if (fixedSources.includes(currentSource)) return true;
+    }
+    if (fixedSources && typeof fixedSources === "object" && !Array.isArray(fixedSources) && currentSource != null) {
+      if ((fixedSources as Record<string, unknown>)[String(currentSource)] === true) return true;
+    }
+
+    // Backward compat: manual config list of fixed sources
+    const configFixed = this._config?.fixed_volume_sources;
+    if (Array.isArray(configFixed) && currentSource != null && configFixed.includes(String(currentSource))) return true;
+
+    // Legacy attribute-based detection
+    return isFixedVolumeActive(attrs);
   }
 
   private _call(service: string, data: Record<string, unknown> = {}) {
