@@ -174,12 +174,8 @@ export class RotelAmplifierCard extends LitElement {
     // Secondary: list/map of fixed-volume sources
     const fixedSources = attrs.fixed_volume_sources ?? attrs.fixedVolumeSources ?? attrs.fixed_volume_inputs;
     const currentSource = attrs.source;
-    if (Array.isArray(fixedSources) && currentSource != null) {
-      if (fixedSources.includes(currentSource)) return true;
-    }
-    if (fixedSources && typeof fixedSources === "object" && !Array.isArray(fixedSources) && currentSource != null) {
-      if ((fixedSources as Record<string, unknown>)[String(currentSource)] === true) return true;
-    }
+    if (Array.isArray(fixedSources) && currentSource != null && fixedSources.includes(currentSource)) return true;
+    if (fixedSources && typeof fixedSources === "object" && !Array.isArray(fixedSources) && currentSource != null && (fixedSources as Record<string, unknown>)[String(currentSource)] === true) return true;
 
     // Backward compat: manual config list of fixed sources
     const configFixed = this._config?.fixed_volume_sources;
