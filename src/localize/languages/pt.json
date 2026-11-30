@@ -25,6 +25,7 @@
   "editor": {
     "entity": "Entidade",
     "model": "Modelo",
+    "model_helper": "Modelo do amplificador",
     "theme": "Tema",
     "volume_control": "Controle de volume",
     "volume_control_knob": "Botão rotativo",

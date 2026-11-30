@@ -25,6 +25,7 @@
   "editor": {
     "entity": "Entidad",
     "model": "Modelo",
+    "model_helper": "Modelo del amplificador",
     "theme": "Tema",
     "volume_control": "Control de volumen",
     "volume_control_knob": "Perilla giratoria",

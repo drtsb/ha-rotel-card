@@ -25,6 +25,7 @@
   "editor": {
     "entity": "Encja",
     "model": "Model",
+    "model_helper": "Model wzniacza",
     "theme": "Motyw",
     "volume_control": "Regulacja głośności",
     "volume_control_knob": "Pokrętło",

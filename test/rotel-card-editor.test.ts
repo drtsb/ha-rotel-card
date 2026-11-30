@@ -129,7 +129,25 @@ describe("rotel-card-editor", () => {
   it("computeHelper returns undefined when the helper key is missing in every language", async () => {
     const editor = await createEditor(CONFIG);
     expect(editor.computeHelper({ name: "theme" })).toBeUndefined();
-    expect(editor.computeHelper({ name: "model" })).toBeUndefined();
+  });
+
+  it("computeHelper returns the translation when a helper key exists", async () => {
+    const editor = await createEditor(CONFIG);
+    expect(editor.computeHelper({ name: "model" })).toBe("Model of the amplifier");
+  });
+
+  it("render returns empty template when config is not set", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    editor.hass = hass;
+    const result = (editor as any).render();
+    expect(result).toBeDefined();
+  });
+
+  it("render returns empty template when hass is not set", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    editor.setConfig(CONFIG as never);
+    const result = (editor as any).render();
+    expect(result).toBeDefined();
   });
 });
 

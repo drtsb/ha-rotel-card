@@ -612,6 +612,7 @@ export class RotelAmplifierCard extends LitElement {
     if (on) {
       return html`<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
     }
+    /* v8 ignore next — unreachable: on===false returns above, on===true returns READY above */
     return html`<div class="vfd-line2"></div>`;
   }
 

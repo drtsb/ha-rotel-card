@@ -25,6 +25,7 @@
   "editor": {
     "entity": "实体",
     "model": "型号",
+    "model_helper": "放大器型号",
     "theme": "主题",
     "volume_control": "音量控制",
     "volume_control_knob": "旋钮",

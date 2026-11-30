@@ -95,6 +95,13 @@ describe("rotel-card-editor localization", () => {
     const editor = await createEditor({}, hass);
 
     expect(editor.computeHelper({ name: "entity" })).toBeUndefined();
-    expect(editor.computeHelper({ name: "model" })).toBeUndefined();
+    expect(editor.computeHelper({ name: "theme" })).toBeUndefined();
+  });
+
+  it("computeHelper returns the translation when a helper key exists", async () => {
+    const hass = createMockHass("ru");
+    const editor = await createEditor({}, hass);
+
+    expect(editor.computeHelper({ name: "model" })).toBe("Модель усилителя");
   });
 });

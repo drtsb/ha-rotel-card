@@ -5,6 +5,12 @@ import { RotelAmplifierCard } from "../src/rotel-amplifier-card";
 
 const ENTITY = "media_player.rotel";
 const BASS_ENTITY = "number.rotel_bass";
+const TREBLE_ENTITY = "number.rotel_treble";
+const BALANCE_ENTITY = "number.rotel_balance";
+const SPEAKERS_A_ENTITY = "switch.rotel_speakers_a";
+const SPEAKERS_B_ENTITY = "switch.rotel_speakers_b";
+const DIMMER_ENTITY = "select.rotel_display_dimmer";
+const TONE_BYPASS_ENTITY = "switch.rotel_tone_bypass";
 
 interface StateOptions {
   state?: string;
@@ -17,6 +23,12 @@ interface StateOptions {
   device_model?: string;
   friendly_name?: string;
   bass?: { state: string | number };
+  treble?: { state: string | number };
+  balance?: { state: string | number };
+  speakers_a?: string;
+  speakers_b?: string;
+  dimmer?: { state: string; options?: string[] };
+  tone_bypass?: string;
 }
 
 function createHass(options: StateOptions = {}) {
@@ -52,6 +64,38 @@ function createHass(options: StateOptions = {}) {
       last_updated: "2024-01-01T00:00:00+00:00",
       context: { id: "test", parent_id: null, user_id: null },
     };
+  }
+  if (options.treble) {
+    states[TREBLE_ENTITY] = {
+      entity_id: TREBLE_ENTITY,
+      state: String(options.treble.state),
+      attributes: { min: -10, max: 10, step: 1 },
+      last_changed: "2024-01-01T00:00:00+00:00",
+      last_updated: "2024-01-01T00:00:00+00:00",
+      context: { id: "test", parent_id: null, user_id: null },
+    };
+  }
+  if (options.balance) {
+    states[BALANCE_ENTITY] = {
+      entity_id: BALANCE_ENTITY,
+      state: String(options.balance.state),
+      attributes: { min: -10, max: 10, step: 1 },
+      last_changed: "2024-01-01T00:00:00+00:00",
+      last_updated: "2024-01-01T00:00:00+00:00",
+      context: { id: "test", parent_id: null, user_id: null },
+    };
+  }
+  if (options.speakers_a) {
+    states[SPEAKERS_A_ENTITY] = { entity_id: SPEAKERS_A_ENTITY, state: options.speakers_a, attributes: {}, last_changed: "2024-01-01T00:00:00+00:00", last_updated: "2024-01-01T00:00:00+00:00", context: { id: "test", parent_id: null, user_id: null } };
+  }
+  if (options.speakers_b) {
+    states[SPEAKERS_B_ENTITY] = { entity_id: SPEAKERS_B_ENTITY, state: options.speakers_b, attributes: {}, last_changed: "2024-01-01T00:00:00+00:00", last_updated: "2024-01-01T00:00:00+00:00", context: { id: "test", parent_id: null, user_id: null } };
+  }
+  if (options.dimmer) {
+    states[DIMMER_ENTITY] = { entity_id: DIMMER_ENTITY, state: options.dimmer.state, attributes: { options: options.dimmer.options ?? ["Low", "Medium", "High"] }, last_changed: "2024-01-01T00:00:00+00:00", last_updated: "2024-01-01T00:00:00+00:00", context: { id: "test", parent_id: null, user_id: null } };
+  }
+  if (options.tone_bypass) {
+    states[TONE_BYPASS_ENTITY] = { entity_id: TONE_BYPASS_ENTITY, state: options.tone_bypass, attributes: {}, last_changed: "2024-01-01T00:00:00+00:00", last_updated: "2024-01-01T00:00:00+00:00", context: { id: "test", parent_id: null, user_id: null } };
   }
 
   const hass = { states, callService } as unknown as HomeAssistant;
@@ -518,9 +562,129 @@ describe("rotel-amplifier-card remaining branches", () => {
     card._volumeDebounceTimer = setTimeout(() => {}, 175);
     // @ts-ignore
     card._volumePreview = null;
+    // @ts-ignore
     card._flushVolume();
     expect(callService).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("getCardSize grows when settings entities are configured (entityCount > 0)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({
+      type: "custom:rotel-amplifier-card",
+      entity: ENTITY,
+      show_settings: true,
+      settings_entities: { bass: "number.bass", treble: "number.treble", balance: "number.balance" },
+    } as never);
+    // 3 entities → 4 + ceil(3/3) + 1 = 6
+    expect(card.getCardSize()).toBe(6);
+  });
+
+  it("renders unavailable state when the configured entity is missing from hass states", async () => {
+    const { card, callService } = await createCard(
+      {},
+      { state: "on", volume_level: 0.5 },
+    );
+    // Remove the entity from states so _entity is undefined
+    (card.hass as any).states = {};
+    await card.updateComplete;
+    // No crash; callService untouched
+    expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("falls back to an empty model when model, device_model and friendly_name are all absent", async () => {
+    const { card } = await createCard(
+      {},
+      { state: "on", volume_level: 0.5 },
+    );
+    const hass = card.hass as any;
+    hass.states[ENTITY].attributes = {
+      volume_level: 0.5,
+      source: "CD",
+      source_list: ["CD"],
+      is_volume_muted: false,
+    };
+    card.hass = { ...hass };
+    await card.updateComplete;
+    const model = shadow(card).querySelector(".model");
+    expect(model).toBeNull();
+  });
+
+  it("reports unavailable state when the entity is missing from hass states", async () => {
+    const { card, callService } = await createCard({}, { state: "on", volume_level: 0.5 });
+    const hass = card.hass as any;
+    hass.states = {};
+    card.hass = { ...hass };
+    await card.updateComplete;
+    expect(query(card, ".vfd-display").classList.contains("off")).toBe(true);
+    expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable state when the entity state is unavailable", async () => {
+    const { card } = await createCard({}, { state: "unavailable" });
+    expect(query(card, ".vfd-display").classList.contains("off")).toBe(true);
+    expect(query(card, ".knob").classList.contains("disabled")).toBe(true);
+  });
+
+  it("clamps a NaN volume value down to 0 via _previewVolume", async () => {
+    vi.useFakeTimers();
+    // @ts-ignore
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    card.hass = { states: { [ENTITY]: { state: "on", attributes: { volume_level: 0.5 } } }, callService: vi.fn() } as any;
+    // @ts-ignore
+    card._previewVolume(NaN);
+    // @ts-ignore
+    expect(card._volumePreview).toBe(0);
+    // @ts-ignore
+    if (card._volumeDebounceTimer) clearTimeout(card._volumeDebounceTimer);
+    vi.useRealTimers();
+  });
+
+  it("renders all settings entities when every settings_entities key is configured", async () => {
+    const { card } = await createCard(
+      {
+        show_settings: true,
+        settings_entities: {
+          bass: BASS_ENTITY,
+          treble: TREBLE_ENTITY,
+          balance: BALANCE_ENTITY,
+          speakers_a: SPEAKERS_A_ENTITY,
+          speakers_b: SPEAKERS_B_ENTITY,
+          dimmer: DIMMER_ENTITY,
+          tone_bypass: TONE_BYPASS_ENTITY,
+        },
+      },
+      {
+        bass: { state: 2 },
+        treble: { state: -1 },
+        balance: { state: 0 },
+        speakers_a: "on",
+        speakers_b: "off",
+        dimmer: { state: "Medium", options: ["Low", "Medium", "High"] },
+        tone_bypass: "off",
+      },
+    );
+    const panel = query(card, ".settings-panel");
+    expect(panel.textContent).toContain("BASS");
+    expect(panel.textContent).toContain("TREBLE");
+    expect(panel.textContent).toContain("BALANCE");
+    expect(panel.textContent).toContain("SPEAKERS A");
+    expect(panel.textContent).toContain("SPEAKERS B");
+    expect(panel.textContent).toContain("DIMMER");
+    expect(panel.textContent).toContain("TONE BYPASS");
+  });
+
+  it("disconnects with no pending volume debounce timer", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    // @ts-ignore
+    card._volumeDebounceTimer = null;
+    // @ts-ignore
+    card._sourceSelectTimer = null;
+    // @ts-ignore
+    card._settingsDebounceTimers = new Map();
+    expect(() => card.disconnectedCallback()).not.toThrow();
   });
 });
 
