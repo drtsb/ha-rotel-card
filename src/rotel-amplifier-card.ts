@@ -234,6 +234,27 @@ export class RotelAmplifierCard extends LitElement {
         found[key] = entityId;
       }
     }
+
+    // Fallback: if prefix-based discovery didn't find all entities, try device_id matching
+    const mainState = this.hass.states[mainEntity];
+    const deviceId = mainState?.attributes?.device_id as string | undefined;
+    if (deviceId && Object.keys(found).length < Object.keys(candidates).length) {
+      // Search for number/switch entities with the same device_id
+      for (const [entityId, state] of Object.entries(this.hass.states)) {
+        if (state.attributes?.device_id !== deviceId) continue;
+        if (entityId.startsWith("number.")) {
+          const suffix = entityId.replace(`number.${prefix}_`, "");
+          if (suffix === "bass" && !found.bass_entity) found.bass_entity = entityId;
+          else if (suffix === "treble" && !found.treble_entity) found.treble_entity = entityId;
+        } else if (entityId.startsWith("switch.")) {
+          const suffix = entityId.replace(`switch.${prefix}_`, "");
+          if (suffix === "tone_bypass" && !found.tone_bypass_entity) found.tone_bypass_entity = entityId;
+          else if (suffix === "speaker_a" && !found.speaker_a_entity) found.speaker_a_entity = entityId;
+          else if (suffix === "speaker_b" && !found.speaker_b_entity) found.speaker_b_entity = entityId;
+        }
+      }
+    }
+
     return found;
   }
 
@@ -438,7 +459,12 @@ export class RotelAmplifierCard extends LitElement {
 
   private _handleSwitchChange(entityId: string, e: Event) {
     const checked = (e.target as HTMLInputElement).checked;
-    this._callSettingsService("switch", checked ? "turn_on" : "turn_off", entityId);
+    this._toggleSwitch(entityId, checked);
+  }
+
+  /** Toggle a switch entity directly without requiring an Event object. */
+  private _toggleSwitch(entityId: string, turnOn: boolean): void {
+    this._callSettingsService("switch", turnOn ? "turn_on" : "turn_off", entityId);
   }
 
   private _handleSelectChange(entityId: string, e: Event) {
@@ -580,8 +606,8 @@ export class RotelAmplifierCard extends LitElement {
                   <span class="settings-title">${t("card", "settings_title")}</span>
                 </div>
                 <div class="settings-grid">
-                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, toneBypassState, toneBypassEntity)}
-                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, toneBypassState, toneBypassEntity)}
+                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, toneBypassState, toneBypassEntity, trebleEntity)}
+                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, toneBypassState, toneBypassEntity, trebleEntity)}
                   ${this._renderNumberSetting(t("settings", "balance"), balanceState, settingsEntities.balance)}
                   ${this._renderSwitchSetting(t("settings", "speakers_a"), speakersAState, speakerAEntity)}
                   ${this._renderSwitchSetting(t("settings", "speakers_b"), speakersBState, speakerBEntity)}
@@ -703,7 +729,7 @@ export class RotelAmplifierCard extends LitElement {
               aria-label=${t("card", "source_select", { source: "A" })}
               aria-pressed=${speakerAOn}
               ?disabled=${!on}
-              @click=${() => this._handleSwitchChange(speakerAEntity, { target: { checked: !speakerAOn } } as unknown as Event)}
+              @click=${() => this._toggleSwitch(speakerAEntity, !speakerAOn)}
             >
               <div class="speaker-led" aria-hidden="true"></div>
               <span class="speaker-letter">A</span>
@@ -715,7 +741,7 @@ export class RotelAmplifierCard extends LitElement {
               aria-label=${t("card", "source_select", { source: "B" })}
               aria-pressed=${speakerBOn}
               ?disabled=${!on}
-              @click=${() => this._handleSwitchChange(speakerBEntity, { target: { checked: !speakerBOn } } as unknown as Event)}
+              @click=${() => this._toggleSwitch(speakerBEntity, !speakerBOn)}
             >
               <div class="speaker-led" aria-hidden="true"></div>
               <span class="speaker-letter">B</span>
@@ -732,7 +758,8 @@ export class RotelAmplifierCard extends LitElement {
     stateObj: { state: string; attributes: Record<string, unknown> } | null,
     entityId: string | undefined,
     toneBypassState: { state: string } | null,
-    toneBypassEntity: string | undefined
+    toneBypassEntity: string | undefined,
+    trebleEntity: string | undefined
   ) {
     if (!stateObj || !entityId) return nothing;
 
@@ -752,19 +779,26 @@ export class RotelAmplifierCard extends LitElement {
     const sweepAngle = 270; // -135 to +135
     const arcLength = (sweepAngle / 360) * circumference;
 
-    // Calculate arc for value (0 at 12 o'clock = -90° in SVG, but our 0 is at -135° -> 12 o'clock)
+    // Calculate arc for value (0 at 12 o'clock = -90° in SVG)
     // Value -10 = -135° (left), 0 = 0° (12 o'clock), +10 = +135° (right)
     let valueArc = 0;
+    let valueArcOffset = 0;
     if (!isNaNValue && value !== 0) {
       const valueAngle = this._toneToAngle(value);
       const startAngle = KNOB_MIN_ANGLE; // -135°
       const endAngle = valueAngle;
       const sweep = endAngle - startAngle;
       valueArc = (Math.abs(sweep) / sweepAngle) * arcLength;
+      // For negative values, offset so arc is drawn counter-clockwise from 12 o'clock
+      if (value < 0) {
+        valueArcOffset = valueArc - circumference;
+      }
     }
 
-    // Determine arc direction and position
-    const arcTransform = `rotate(${KNOB_MIN_ANGLE} ${radius} ${radius})`; // Rotate so 0 is at 12 o'clock
+    // Arc transform for value arc: rotate so 0° is at 12 o'clock (SVG -90°)
+    const valueArcTransform = `rotate(-90 ${radius} ${radius})`;
+    // Track transform: start at SVG 135° (our -135° = left), sweep 270° clockwise
+    const trackTransform = `rotate(135 ${radius} ${radius})`;
 
     const displayValue = isNaNValue ? "—" : this._formatToneValue(value);
     const unavailLabel = localize(this.hass, "card", "unavailable");
@@ -774,7 +808,7 @@ export class RotelAmplifierCard extends LitElement {
     const angleTransform = `rotate(${angle} ${radius} ${radius})`;
 
     // Render SVG separately to avoid parser issues
-    const svg = this._renderToneKnobSvg(radius, trackRadiusPx, strokeWidth, arcTransform, trackDashArray, angleTransform, isNaNValue, value, valueArc, circumference, angle);
+    const svg = this._renderToneKnobSvg(radius, trackRadiusPx, strokeWidth, valueArcTransform, trackTransform, trackDashArray, angleTransform, isNaNValue, value, valueArc, circumference, valueArcOffset, angle);
 
     return html`
       <div class="setting-item tone-knob-item ${unavailable ? "unavailable" : ""} ${disabled ? "disabled" : ""}">
@@ -790,8 +824,8 @@ export class RotelAmplifierCard extends LitElement {
             aria-label=${label}
             @pointerdown=${(e: PointerEvent) => this._onToneKnobPointerDown(e, entityId, value)}
             @pointermove=${(e: PointerEvent) => this._onToneKnobPointerMove(e)}
-            @pointerup=${() => this._onToneKnobPointerUp()}
-            @pointercancel=${() => this._onToneKnobPointerUp()}
+            @pointerup=${(e: PointerEvent) => this._onToneKnobPointerUp(e)}
+            @pointercancel=${(e: PointerEvent) => this._onToneKnobPointerUp(e)}
             @wheel=${(e: WheelEvent) => this._onToneKnobWheel(e, entityId, value)}
             @keydown=${(e: KeyboardEvent) => this._onToneKnobKeyDown(e, entityId, value)}
           >
@@ -799,7 +833,7 @@ export class RotelAmplifierCard extends LitElement {
             <div class="tone-knob-label">${label}</div>
             <div class="tone-knob-value">${unavailable ? unavailLabel : displayValue}</div>
         </div>
-        ${label === localize(this.hass, "settings", "treble") && toneBypassState && toneBypassEntity
+        ${entityId === trebleEntity && toneBypassState && toneBypassEntity
           ? this._renderToneBypassButton(toneBypassState, toneBypassEntity, on)
           : nothing}
       </div>
@@ -818,7 +852,7 @@ export class RotelAmplifierCard extends LitElement {
           aria-label=${localize(this.hass, "settings", "tone_bypass")}
           aria-pressed=${toneBypassState.state === "on"}
           ?disabled=${!on}
-          @click=${() => this._handleSwitchChange(toneBypassEntity, { target: { checked: toneBypassState.state !== "on" } } as unknown as Event)}
+          @click=${() => this._toggleSwitch(toneBypassEntity, toneBypassState.state !== "on")}
         >
           <span class="tone-bypass-label">${localize(this.hass, "settings", "tone_bypass")}</span>
           <div class="tone-bypass-led" aria-hidden="true"></div>
@@ -831,13 +865,15 @@ export class RotelAmplifierCard extends LitElement {
     radius: number,
     trackRadius: number,
     strokeWidth: number,
-    arcTransform: string,
+    valueArcTransform: string,
+    trackTransform: string,
     trackDashArray: string,
     angleTransform: string,
     isNaNValue: boolean,
     value: number,
     valueArc: number,
     circumference: number,
+    valueArcOffset: number,
     angle: number
   ) {
     const valueArcHtml = !isNaNValue && value !== 0
@@ -846,7 +882,8 @@ export class RotelAmplifierCard extends LitElement {
             cx=${radius} cy=${radius} r=${trackRadius}
             fill="none" stroke-width=${strokeWidth}
             stroke-dasharray=${`${valueArc} ${circumference}`}
-            transform=${arcTransform}></circle>
+            stroke-dashoffset=${valueArcOffset}
+            transform=${valueArcTransform}></circle>
         `
       : nothing;
 
@@ -863,7 +900,7 @@ export class RotelAmplifierCard extends LitElement {
         <circle class="tone-knob-track" cx=${radius} cy=${radius} r=${trackRadius}
           fill="none" stroke-width=${strokeWidth}
           stroke-dasharray=${trackDashArray}
-          transform=${arcTransform}></circle>
+          transform=${trackTransform}></circle>
         <!-- Value arc (bipolar: left for negative, right for positive) -->
         ${valueArcHtml}
         <!-- Knob body -->
@@ -876,12 +913,12 @@ export class RotelAmplifierCard extends LitElement {
     `;
   }
 
-  // Tone knob pointer tracking
-  private _toneKnobPointerId: number | null = null;
-  private _toneKnobEntityId: string | null = null;
-  private _toneKnobStartAngle = 0;
-  private _toneKnobStartValue = 0;
-  private _toneKnobStartY = 0;
+  // Tone knob pointer tracking - per-pointer state to support multi-touch
+  private _toneKnobPointerState = new Map<number, {
+    entityId: string;
+    startY: number;
+    startValue: number;
+  }>();
 
   private _onToneKnobPointerDown(e: PointerEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
@@ -905,10 +942,11 @@ export class RotelAmplifierCard extends LitElement {
     if (!on || toneBypassOn) return;
 
     const target = e.currentTarget as HTMLElement | null;
-    this._toneKnobPointerId = e.pointerId;
-    this._toneKnobEntityId = entityId;
-    this._toneKnobStartY = e.clientY;
-    this._toneKnobStartValue = currentValue;
+    this._toneKnobPointerState.set(e.pointerId, {
+      entityId,
+      startY: e.clientY,
+      startValue: currentValue,
+    });
     if (target) {
       try { target.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     }
@@ -916,21 +954,22 @@ export class RotelAmplifierCard extends LitElement {
   }
 
   private _onToneKnobPointerMove(e: PointerEvent): void {
-    if (this._toneKnobPointerId !== e.pointerId || !this._toneKnobEntityId) return;
+    const state = this._toneKnobPointerState.get(e.pointerId);
+    if (!state) return;
+    // Guard: if startY is 0, pointerdown wasn't properly captured
+    if (state.startY === 0) return;
     // Vertical drag: up increases, down decreases
-    const deltaY = this._toneKnobStartY - e.clientY;
+    const deltaY = state.startY - e.clientY;
     // Map pixel delta to angle delta (approx 1.5 degrees per pixel)
     const angleDelta = deltaY * 1.5;
-    const newAngle = Math.max(KNOB_MIN_ANGLE, Math.min(KNOB_MAX_ANGLE, this._toneToAngle(this._toneKnobStartValue) + angleDelta));
+    const newAngle = Math.max(KNOB_MIN_ANGLE, Math.min(KNOB_MAX_ANGLE, this._toneToAngle(state.startValue) + angleDelta));
     const newValue = this._angleToTone(newAngle);
-    this._handleToneChange(this._toneKnobEntityId, newValue);
+    this._handleToneChange(state.entityId, newValue);
     e.preventDefault();
   }
 
-  private _onToneKnobPointerUp(): void {
-    this._toneKnobPointerId = null;
-    this._toneKnobEntityId = null;
-    this._toneKnobStartY = 0;
+  private _onToneKnobPointerUp(e: PointerEvent): void {
+    this._toneKnobPointerState.delete(e.pointerId);
   }
 
   private _onToneKnobWheel(e: WheelEvent, entityId: string, currentValue: number): void {
@@ -954,8 +993,12 @@ export class RotelAmplifierCard extends LitElement {
     }
     if (!on || toneBypassOn) return;
     e.preventDefault();
+
+    // Read step from entity attributes, default to 1
+    const stateObj = this.hass.states[entityId];
+    const step = (stateObj?.attributes?.step as number) ?? 1;
     const direction = e.deltaY < 0 ? 1 : -1;
-    const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + direction));
+    const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + direction * step));
     this._handleToneChange(entityId, newValue);
   }
 
@@ -980,21 +1023,25 @@ export class RotelAmplifierCard extends LitElement {
     }
     if (!on || toneBypassOn) return;
 
+    // Read step from entity attributes, default to 1
+    const stateObj = this.hass.states[entityId];
+    const step = (stateObj?.attributes?.step as number) ?? 1;
+
     let delta = 0;
     switch (e.key) {
       case "ArrowUp":
       case "ArrowRight":
-        delta = 1;
+        delta = step;
         break;
       case "ArrowDown":
       case "ArrowLeft":
-        delta = -1;
+        delta = -step;
         break;
       case "PageUp":
-        delta = 5;
+        delta = 5 * step;
         break;
       case "PageDown":
-        delta = -5;
+        delta = -5 * step;
         break;
       case "Home":
         this._handleToneChange(entityId, 0);
@@ -1151,6 +1198,10 @@ export class RotelAmplifierCard extends LitElement {
         --rotel-panel-text: #333;
         --rotel-settings-bg: linear-gradient(135deg, #e8e8e8 0%, #d0d0d0 100%);
         --rotel-settings-border: #bbb;
+        --tone-knob-positive: #1e90ff;
+        --tone-knob-positive-glow: rgba(30, 144, 255, 0.85);
+        --tone-knob-negative: #ff4444;
+        --tone-knob-negative-glow: rgba(255, 68, 68, 0.85);
       }
       :host([data-theme="black"]) {
         --rotel-bg: linear-gradient(145deg, #1a1a1a, #0d0d0d);
@@ -1167,6 +1218,10 @@ export class RotelAmplifierCard extends LitElement {
         --rotel-panel-text: #e0e0e0;
         --rotel-settings-bg: linear-gradient(135deg, #1a1a1a 0%, #0d0d0d 100%);
         --rotel-settings-border: #333;
+        --tone-knob-positive: #4da6ff;
+        --tone-knob-positive-glow: rgba(77, 166, 255, 0.7);
+        --tone-knob-negative: #ff6b6b;
+        --tone-knob-negative-glow: rgba(255, 107, 107, 0.7);
       }
       :host([data-theme="champagne"]) {
         --rotel-bg: linear-gradient(145deg, #f5e6d3, #e8d4bc);
@@ -1183,6 +1238,10 @@ export class RotelAmplifierCard extends LitElement {
         --rotel-panel-text: #2d2520;
         --rotel-settings-bg: linear-gradient(135deg, #f5e6d3 0%, #e8d4bc 100%);
         --rotel-settings-border: #d4c4b0;
+        --tone-knob-positive: #3a7bc8;
+        --tone-knob-positive-glow: rgba(58, 123, 200, 0.8);
+        --tone-knob-negative: #c0392b;
+        --tone-knob-negative-glow: rgba(192, 57, 43, 0.8);
       }
       :host([data-theme="minimal"]) {
         --rotel-bg: var(--card-background-color, #ffffff);
@@ -1199,6 +1258,10 @@ export class RotelAmplifierCard extends LitElement {
         --rotel-panel-text: var(--primary-text-color, #212121);
         --rotel-settings-bg: var(--card-background-color, #ffffff);
         --rotel-settings-border: var(--divider-color, #e0e0e0);
+        --tone-knob-positive: var(--primary-color, #1976d2);
+        --tone-knob-positive-glow: rgba(25, 118, 210, 0.6);
+        --tone-knob-negative: var(--error-color, #d32f2f);
+        --tone-knob-negative-glow: rgba(211, 47, 47, 0.6);
       }
 
       ha-card {
@@ -1675,14 +1738,15 @@ export class RotelAmplifierCard extends LitElement {
       }
       .tone-knob-value-arc {
         stroke-linecap: round;
-        filter: drop-shadow(0 0 3px rgba(30, 144, 255, 0.85));
+        filter: drop-shadow(0 0 3px var(--tone-knob-positive-glow, rgba(30, 144, 255, 0.85)));
         transition: stroke-dasharray 0.08s linear;
       }
       .tone-knob-value-arc.positive {
-        stroke: #1e90ff; /* Blue for positive (boost) */
+        stroke: var(--tone-knob-positive, #1e90ff); /* Blue for positive (boost) */
       }
       .tone-knob-value-arc.negative {
-        stroke: #ff4444; /* Red for negative (cut) */
+        stroke: var(--tone-knob-negative, #ff4444); /* Red for negative (cut) */
+        filter: drop-shadow(0 0 3px var(--tone-knob-negative-glow, rgba(255, 68, 68, 0.85)));
       }
       .tone-knob-body {
         stroke: var(--rotel-border, #999);
