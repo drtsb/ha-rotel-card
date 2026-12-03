@@ -952,14 +952,10 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         // Secondary: list/map of fixed-volume sources
         const fixedSources = attrs.fixed_volume_sources ?? attrs.fixedVolumeSources ?? attrs.fixed_volume_inputs;
         const currentSource = attrs.source;
-        if (Array.isArray(fixedSources) && currentSource != null) {
-            if (fixedSources.includes(currentSource))
-                return true;
-        }
-        if (fixedSources && typeof fixedSources === "object" && !Array.isArray(fixedSources) && currentSource != null) {
-            if (fixedSources[String(currentSource)] === true)
-                return true;
-        }
+        if (Array.isArray(fixedSources) && currentSource != null && fixedSources.includes(currentSource))
+            return true;
+        if (fixedSources && typeof fixedSources === "object" && !Array.isArray(fixedSources) && currentSource != null && fixedSources[String(currentSource)] === true)
+            return true;
         // Backward compat: manual config list of fixed sources
         const configFixed = this._config?.fixed_volume_sources;
         if (Array.isArray(configFixed) && currentSource != null && configFixed.includes(String(currentSource)))
