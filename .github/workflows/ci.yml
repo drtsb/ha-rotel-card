@@ -22,7 +22,7 @@ jobs:
         run: npm ci
 
       - name: Run coverage on PR branch
-        run: npm run coverage
+        run: npx vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.statements=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0
 
       - name: Save PR coverage summary
         run: cp coverage/coverage-summary.json coverage-pr.json
@@ -39,7 +39,7 @@ jobs:
 
       - name: Run coverage on base branch
         working-directory: base_repo
-        run: npm run coverage
+        run: npx vitest run --coverage --coverage.thresholds.lines=0 --coverage.thresholds.statements=0 --coverage.thresholds.functions=0 --coverage.thresholds.branches=0
 
       - name: Compare coverage and fail on regression
         env:

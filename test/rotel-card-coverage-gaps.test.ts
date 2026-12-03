@@ -688,6 +688,60 @@ describe("rotel-amplifier-card remaining branches", () => {
   });
 });
 
+describe("rotel-amplifier-card fixed-volume detection branches", () => {
+  function cardWithAttrs(attrs: Record<string, unknown>): RotelAmplifierCard {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    card.hass = {
+      states: {
+        [ENTITY]: {
+          state: "on",
+          attributes: { volume_level: 0.5, source: "CD", source_list: ["CD", "AUX"], ...attrs },
+        },
+      },
+      callService: vi.fn(),
+    } as unknown as HomeAssistant;
+    return card;
+  }
+
+  it("detects fixed volume via the is_volume_fixed boolean attribute", async () => {
+    const card = cardWithAttrs({ is_volume_fixed: true });
+    await fixture(html`${card}`);
+    await elementUpdated(card);
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
+    expect(query(card, ".knob").classList.contains("disabled")).toBe(true);
+  });
+
+  it("detects fixed volume via a fixed_volume_sources array containing the current source", async () => {
+    const card = cardWithAttrs({ fixed_volume_sources: ["CD", "AUX"] });
+    await fixture(html`${card}`);
+    await elementUpdated(card);
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
+  });
+
+  it("detects fixed volume via a fixed_volume_sources map keyed by the current source", async () => {
+    const card = cardWithAttrs({ fixed_volume_sources: { CD: true } });
+    await fixture(html`${card}`);
+    await elementUpdated(card);
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
+  });
+
+  it("_previewVolume returns early and keeps no preview when the volume is disabled", async () => {
+    const card = cardWithAttrs({ is_volume_fixed: true });
+    // @ts-ignore - accessing private method for test
+    card._previewVolume(50);
+    // @ts-ignore
+    expect(card._volumePreview).toBeNull();
+  });
+
+  it("render returns an empty template when config is not set", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    // @ts-ignore - accessing protected method for test
+    const result = card.render();
+    expect(result).toBeDefined();
+  });
+});
+
 function queryAll<T extends Element = Element>(card: RotelAmplifierCard, selector: string): NodeListOf<T> {
   const els = shadow(card).querySelectorAll<T>(selector);
   if (!els.length) throw new Error(`Elements not found: ${selector}`);

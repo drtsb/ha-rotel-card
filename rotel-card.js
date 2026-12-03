@@ -941,7 +941,27 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         return this.hass?.states?.[this._config.entity];
     }
     get _fixedVolume() {
-        return isFixedVolumeActive(this._entity?.attributes ?? {});
+        return this._isVolumeFixed(this._entity);
+    }
+    /** Determine whether the active source has a fixed (pass-through) volume level. */
+    _isVolumeFixed(stateObj) {
+        const attrs = (stateObj?.attributes ?? {});
+        // Primary: explicit boolean attribute from ha-rotel-integration >= 0.6.0
+        if (attrs.is_volume_fixed === true)
+            return true;
+        // Secondary: list/map of fixed-volume sources
+        const fixedSources = attrs.fixed_volume_sources ?? attrs.fixedVolumeSources ?? attrs.fixed_volume_inputs;
+        const currentSource = attrs.source;
+        if (Array.isArray(fixedSources) && currentSource != null && fixedSources.includes(currentSource))
+            return true;
+        if (fixedSources && typeof fixedSources === "object" && !Array.isArray(fixedSources) && currentSource != null && fixedSources[String(currentSource)] === true)
+            return true;
+        // Backward compat: manual config list of fixed sources
+        const configFixed = this._config?.fixed_volume_sources;
+        if (Array.isArray(configFixed) && currentSource != null && configFixed.includes(String(currentSource)))
+            return true;
+        // Legacy attribute-based detection
+        return isFixedVolumeActive(attrs);
     }
     _call(service, data = {}) {
         this.hass.callService("media_player", service, { entity_id: this._config.entity, ...data });

@@ -131,6 +131,18 @@ describe("rotel-amplifier-card vfd-display", () => {
     expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
   });
 
+  it("shows VOL FIX when source listed in config fixed_volume_sources", async () => {
+    const { card } = await createCard({ fixed_volume_sources: ["AUX"] }, { source: "AUX", volume_level: 0.5 });
+
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL FIX");
+  });
+
+  it("shows numeric volume when config fixed_volume_sources does not contain source", async () => {
+    const { card } = await createCard({ fixed_volume_sources: ["X"] }, { source: "CD", volume_level: 0.5 });
+
+    expect(query(card, ".vfd-volume").textContent?.trim()).toBe("VOL 48");
+  });
+
   it("shows MUTE when the volume is muted", async () => {
     const { card } = await createCard({}, { source: "PHONO", volume_level: 0.75, is_volume_muted: true });
 
