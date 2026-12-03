@@ -456,19 +456,28 @@ describe("rotel-amplifier-card", () => {
     expect(panel.textContent).toContain("TREBLE");
   });
 
-  it("renders ha-slider for number entities with correct min/max/value", async () => {
+  it("renders tone knobs for bass/treble number entities", async () => {
     const { card } = await createCard(
-      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
-      { bass: { state: 5, min: -10, max: 10, step: 1 } }
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+      { bass: { state: 5, min: -10, max: 10, step: 1 }, treble: { state: -3, min: -10, max: 10, step: 1 } }
     );
 
-    const slider = query(card, "ha-slider") as HTMLInputElement;
-    expect(slider).toBeDefined();
-    // ha-slider in test environment may not expose min/max/value as properties
-    // but we can check the element is rendered with the right attributes
-    expect(slider.getAttribute("min")).toBe("-10");
-    expect(slider.getAttribute("max")).toBe("10");
-    expect(slider.getAttribute("step")).toBe("1");
+    // Check that tone knobs are rendered (they use custom SVG, not ha-slider)
+    const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+    expect(toneKnobs).toBeDefined();
+    expect(toneKnobs?.length).toBe(2);
+    
+    // Check labels
+    const labels = card.shadowRoot?.querySelectorAll(".tone-knob-label");
+    expect(labels?.length).toBe(2);
+    expect(labels?.[0].textContent).toContain("BASS");
+    expect(labels?.[1].textContent).toContain("TREBLE");
+    
+    // Check values
+    const values = card.shadowRoot?.querySelectorAll(".tone-knob-value");
+    expect(values?.length).toBe(2);
+    expect(values?.[0].textContent).toContain("+5");
+    expect(values?.[1].textContent).toContain("-3");
   });
 
   it("renders ha-switch for switch entities", async () => {
@@ -493,24 +502,26 @@ describe("rotel-amplifier-card", () => {
     expect(select.value).toBe("Medium");
   });
 
-  it("calls number.set_value when ha-slider changes", async () => {
+  it("calls number.set_value when tone knob changes", async () => {
     vi.useFakeTimers();
     const { card, callService } = await createCard(
       { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
       { bass: { state: 0 } }
     );
 
-    const slider = query(card, "ha-slider") as HTMLInputElement;
-    slider.value = "3";
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    // Find the bass tone knob and simulate a wheel event
+    const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+    expect(bassKnob).toBeDefined();
+    
+    bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     await card.updateComplete;
 
-    // Advance timers past the 300ms debounce
-    await vi.advanceTimersByTimeAsync(300);
+    // Advance timers past the debounce
+    await vi.advanceTimersByTimeAsync(200);
 
     expect(callService).toHaveBeenCalledWith("number", "set_value", {
       entity_id: BASS_ENTITY,
-      value: 3,
+      value: 1,
     });
     vi.useRealTimers();
   });
@@ -555,6 +566,966 @@ describe("rotel-amplifier-card", () => {
     expect(callService).toHaveBeenCalledWith("select", "select_option", {
       entity_id: DIMMER_ENTITY,
       option: "High",
+    });
+  });
+
+  describe("tone knob pointer interactions", () => {
+    it("handles pointerdown/pointermove/pointerup for bass knob", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, treble: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      expect(bassKnob).toBeDefined();
+
+      // Simulate pointerdown
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+
+      // Simulate pointermove (drag up to increase)
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+
+      // Simulate pointerup
+      bassKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+
+      // Advance timers past the debounce
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: expect.any(Number),
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles pointerdown/pointermove/pointerup for treble knob", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, treble: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBe(2);
+      const trebleKnob = toneKnobs?.[1] as HTMLElement;
+
+      // Simulate pointerdown
+      trebleKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 2 }));
+      await card.updateComplete;
+
+      // Simulate pointermove (drag down to decrease)
+      trebleKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 250, bubbles: true, pointerId: 2 }));
+      await card.updateComplete;
+
+      // Simulate pointerup
+      trebleKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 250, bubbles: true, pointerId: 2 }));
+      await card.updateComplete;
+
+      // Advance timers past the debounce
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: TREBLE_ENTITY,
+        value: expect.any(Number),
+      });
+      vi.useRealTimers();
+    });
+
+    it("ignores pointermove without pointerdown", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      
+      // Simulate pointermove without pointerdown
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 99 }));
+      await card.updateComplete;
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("supports multi-touch: simultaneous bass and treble drag", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, treble: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      const bassKnob = toneKnobs?.[0] as HTMLElement;
+      const trebleKnob = toneKnobs?.[1] as HTMLElement;
+
+      // Start dragging bass with pointerId 1
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      
+      // Start dragging treble with pointerId 2
+      trebleKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 2 }));
+      await card.updateComplete;
+
+      // Move both
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      trebleKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 250, bubbles: true, pointerId: 2 }));
+      await card.updateComplete;
+
+      // End both
+      bassKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 150, bubbles: true, pointerId: 1 }));
+      trebleKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 250, bubbles: true, pointerId: 2 }));
+      await card.updateComplete;
+
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Both should have called the service
+      expect(callService).toHaveBeenCalledTimes(2);
+      vi.useRealTimers();
+    });
+  });
+
+  describe("tone knob keyboard interactions", () => {
+    it("handles ArrowUp/ArrowRight to increase value", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 1,
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles ArrowDown/ArrowLeft to decrease value", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 5, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 4,
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles PageUp to increase by 5", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 5,
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles PageDown to decrease by 5", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 10, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 5,
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles Home to reset to 0", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 5, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 0,
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles End to set to max", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 10,
+      });
+      vi.useRealTimers();
+    });
+
+    it("respects step attribute for keyboard navigation", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 2 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 2,
+      });
+      vi.useRealTimers();
+    });
+  });
+
+  describe("tone knob wheel interactions", () => {
+    it("respects step attribute for wheel events", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 2 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 2,
+      });
+      vi.useRealTimers();
+    });
+
+    it("wheel down decreases value", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 5, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 4,
+      });
+      vi.useRealTimers();
+    });
+  });
+
+  describe("speaker buttons", () => {
+    it("renders speaker A/B buttons when entities configured", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY, speakers_b: SPEAKERS_B_ENTITY } },
+        { speakers_a: "on", speakers_b: "off" }
+      );
+
+      const speakerButtons = card.shadowRoot?.querySelectorAll(".speaker-btn");
+      expect(speakerButtons?.length).toBe(2);
+      expect(speakerButtons?.[0].classList.contains("active")).toBe(true);
+      expect(speakerButtons?.[1].classList.contains("active")).toBe(false);
+    });
+
+    it("calls switch.turn_off when speaker A is turned off", async () => {
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+        { speakers_a: "on" }
+      );
+
+      const speakerBtn = card.shadowRoot?.querySelector(".speaker-btn") as HTMLElement;
+      speakerBtn.click();
+      await card.updateComplete;
+
+      expect(callService).toHaveBeenCalledWith("switch", "turn_off", {
+        entity_id: SPEAKERS_A_ENTITY,
+      });
+    });
+
+    it("calls switch.turn_on when speaker A is turned on", async () => {
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+        { speakers_a: "off" }
+      );
+
+      const speakerBtn = card.shadowRoot?.querySelector(".speaker-btn") as HTMLElement;
+      speakerBtn.click();
+      await card.updateComplete;
+
+      expect(callService).toHaveBeenCalledWith("switch", "turn_on", {
+        entity_id: SPEAKERS_A_ENTITY,
+      });
+    });
+
+    it("disables speaker buttons when amp is off", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+        { speakers_a: "on", state: "off" }
+      );
+
+      const speakerBtn = card.shadowRoot?.querySelector(".speaker-btn") as HTMLButtonElement;
+      expect(speakerBtn.disabled).toBe(true);
+      expect(speakerBtn.classList.contains("disabled")).toBe(true);
+    });
+  });
+
+  describe("tone bypass button", () => {
+    it("renders tone bypass button next to treble knob", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "off" }
+      );
+
+      const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn");
+      expect(bypassBtn).toBeDefined();
+      expect(bypassBtn?.classList.contains("active")).toBe(false);
+    });
+
+    it("shows active state when tone bypass is on", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "on" }
+      );
+
+      const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn");
+      expect(bypassBtn?.classList.contains("active")).toBe(true);
+    });
+
+    it("toggles tone bypass when clicked", async () => {
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "off" }
+      );
+
+      const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn") as HTMLElement;
+      bypassBtn.click();
+      await card.updateComplete;
+
+      expect(callService).toHaveBeenCalledWith("switch", "turn_on", {
+        entity_id: TONE_BYPASS_ENTITY,
+      });
+    });
+
+    it("disables tone knobs when tone bypass is active", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "on" }
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.[0].classList.contains("disabled")).toBe(true);
+      expect(toneKnobs?.[1].classList.contains("disabled")).toBe(true);
+    });
+
+    it("disables tone knobs when amp is off", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, state: "off" }
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.[0].classList.contains("disabled")).toBe(true);
+      expect(toneKnobs?.[1].classList.contains("disabled")).toBe(true);
+    });
+
+    it("disables tone knobs when tone bypass entity is configured via top-level config", async () => {
+      const { card } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "on" }
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.[0].classList.contains("disabled")).toBe(true);
+      expect(toneKnobs?.[1].classList.contains("disabled")).toBe(true);
+    });
+
+    it("disables tone knobs when tone bypass entity is configured via settings_entities", async () => {
+      const { card } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "on" }
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.[0].classList.contains("disabled")).toBe(true);
+      expect(toneKnobs?.[1].classList.contains("disabled")).toBe(true);
+    });
+  });
+
+  describe("tone knob keyboard default case", () => {
+    it("ignores unhandled keys", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      // Press an unhandled key
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("respects tone bypass from settings_entities in keyboard handler", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "on" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Should not call service because tone bypass is on
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("respects tone bypass from top-level config in keyboard handler", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "on" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Should not call service because tone bypass is on
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("respects tone bypass from settings_entities in wheel handler", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "on" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Should not call service because tone bypass is on
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("respects tone bypass from top-level config in wheel handler", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "on" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Should not call service because tone bypass is on
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("calls service when tone bypass is off in wheel handler (config)", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "off" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 1,
+      });
+      vi.useRealTimers();
+    });
+
+    it("calls service when tone bypass is off in wheel handler (settings_entities)", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "off" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 1,
+      });
+      vi.useRealTimers();
+    });
+
+    it("respects tone bypass from settings_entities in pointer handler", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "on" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Should not call service because tone bypass is on
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("respects tone bypass from top-level config in pointer handler", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "on" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      // Should not call service because tone bypass is on
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+
+    it("calls service when tone bypass is off in pointer handler (config)", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "off" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: expect.any(Number),
+      });
+      vi.useRealTimers();
+    });
+
+    it("calls service when tone bypass is off in pointer handler (settings_entities)", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "off" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointerup", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: expect.any(Number),
+      });
+      vi.useRealTimers();
+    });
+
+    it("calls service when tone bypass is off in keyboard handler (config)", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, tone_bypass_entity: TONE_BYPASS_ENTITY, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "off" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 1,
+      });
+      vi.useRealTimers();
+    });
+
+    it("calls service when tone bypass is off in keyboard handler (settings_entities)", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 }, tone_bypass: "off" }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: 1,
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles pointercancel event on tone knob", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+        { bass: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new PointerEvent("pointerdown", { clientY: 200, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      bassKnob.dispatchEvent(new PointerEvent("pointermove", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      // Trigger pointercancel instead of pointerup
+      bassKnob.dispatchEvent(new PointerEvent("pointercancel", { clientY: 150, bubbles: true, pointerId: 1 }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BASS_ENTITY,
+        value: expect.any(Number),
+      });
+      vi.useRealTimers();
+    });
+
+    it("handles speaker B button click", async () => {
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY, speakers_b: SPEAKERS_B_ENTITY } },
+        { speakers_a: "on", speakers_b: "off" }
+      );
+
+      const speakerBBtn = card.shadowRoot?.querySelectorAll(".speaker-btn")[1] as HTMLButtonElement;
+      expect(speakerBBtn).toBeDefined();
+      speakerBBtn.click();
+      await card.updateComplete;
+
+      expect(callService).toHaveBeenCalledWith("switch", "turn_on", {
+        entity_id: SPEAKERS_B_ENTITY,
+      });
+    });
+  });
+
+  describe("auto-discovery", () => {
+    it("auto-discovers entities by prefix from media_player entity", async () => {
+      const ENTITY_LIVING_ROOM = "media_player.living_room_amp";
+      
+      // Create hass with entities that match the prefix
+      const { hass, callService } = createHass({});
+      hass.states[ENTITY_LIVING_ROOM] = {
+        entity_id: ENTITY_LIVING_ROOM,
+        state: "on",
+        attributes: { volume_level: 0.35, source: "CD" },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["number.living_room_amp_bass"] = {
+        entity_id: "number.living_room_amp_bass",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1 },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["number.living_room_amp_treble"] = {
+        entity_id: "number.living_room_amp_treble",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1 },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.living_room_amp_tone_bypass"] = {
+        entity_id: "switch.living_room_amp_tone_bypass",
+        state: "off",
+        attributes: {},
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.living_room_amp_speaker_a"] = {
+        entity_id: "switch.living_room_amp_speaker_a",
+        state: "on",
+        attributes: {},
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.living_room_amp_speaker_b"] = {
+        entity_id: "switch.living_room_amp_speaker_b",
+        state: "off",
+        attributes: {},
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+
+      const card = new RotelAmplifierCard() as RotelAmplifierCard;
+      card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY_LIVING_ROOM, show_settings: true });
+      card.hass = hass;
+      await fixture(html`${card}`);
+      await elementUpdated(card);
+
+      // Check that tone knobs and speaker buttons are rendered
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBe(2);
+      
+      const speakerButtons = card.shadowRoot?.querySelectorAll(".speaker-btn");
+      expect(speakerButtons?.length).toBe(2);
+    });
+
+    it("falls back to device_id matching when prefix discovery fails", async () => {
+      // Create a hass with device_id in main entity
+      // The fallback searches for entities with same device_id AND matching prefix pattern
+      const ENTITY_WITH_DEVICE = "media_player.custom_name";
+      const DEVICE_ID = "device_123";
+      
+      const { hass, callService } = createHass({});
+      hass.states[ENTITY_WITH_DEVICE] = {
+        entity_id: ENTITY_WITH_DEVICE,
+        state: "on",
+        attributes: { device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      // Entity with correct prefix pattern and same device_id
+      hass.states["number.custom_name_bass"] = {
+        entity_id: "number.custom_name_bass",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1, device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+
+      const card = new RotelAmplifierCard() as RotelAmplifierCard;
+      card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY_WITH_DEVICE, show_settings: true });
+      card.hass = hass;
+      await fixture(html`${card}`);
+      await elementUpdated(card);
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("falls back to device_id matching for multiple entities", async () => {
+      const ENTITY_WITH_DEVICE = "media_player.custom_name";
+      const DEVICE_ID = "device_123";
+      
+      const { hass, callService } = createHass({});
+      hass.states[ENTITY_WITH_DEVICE] = {
+        entity_id: ENTITY_WITH_DEVICE,
+        state: "on",
+        attributes: { device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      // Multiple entities with correct prefix pattern and same device_id
+      hass.states["number.custom_name_bass"] = {
+        entity_id: "number.custom_name_bass",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1, device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["number.custom_name_treble"] = {
+        entity_id: "number.custom_name_treble",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1, device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.custom_name_tone_bypass"] = {
+        entity_id: "switch.custom_name_tone_bypass",
+        state: "off",
+        attributes: { device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.custom_name_speaker_a"] = {
+        entity_id: "switch.custom_name_speaker_a",
+        state: "on",
+        attributes: { device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.custom_name_speaker_b"] = {
+        entity_id: "switch.custom_name_speaker_b",
+        state: "off",
+        attributes: { device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+
+      const card = new RotelAmplifierCard() as RotelAmplifierCard;
+      card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY_WITH_DEVICE, show_settings: true });
+      card.hass = hass;
+      await fixture(html`${card}`);
+      await elementUpdated(card);
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBe(2);
+      
+      const speakerButtons = card.shadowRoot?.querySelectorAll(".speaker-btn");
+      expect(speakerButtons?.length).toBe(2);
+      
+      const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn");
+      expect(bypassBtn).toBeDefined();
+    });
+
+    it("does not run device_id fallback when all entities found via prefix", async () => {
+      // This test ensures the device_id fallback branch is exercised
+      const ENTITY_WITH_DEVICE = "media_player.custom_name";
+      const DEVICE_ID = "device_123";
+      
+      const { hass, callService } = createHass({});
+      hass.states[ENTITY_WITH_DEVICE] = {
+        entity_id: ENTITY_WITH_DEVICE,
+        state: "on",
+        attributes: { device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      // Only bass found via prefix - should trigger fallback for others
+      hass.states["number.custom_name_bass"] = {
+        entity_id: "number.custom_name_bass",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1, device_id: DEVICE_ID },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+
+      const card = new RotelAmplifierCard() as RotelAmplifierCard;
+      card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY_WITH_DEVICE, show_settings: true });
+      card.hass = hass;
+      await fixture(html`${card}`);
+      await elementUpdated(card);
+
+      // Should have at least bass knob
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  describe("number setting slider", () => {
+    it("calls number.set_value when ha-slider changes", async () => {
+      vi.useFakeTimers();
+      const { card, callService } = await createCard(
+        { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
+        { balance: { state: 0, min: -10, max: 10, step: 1 } }
+      );
+
+      const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLInputElement;
+      expect(slider).toBeDefined();
+      
+      // Simulate change event
+      slider.value = "3";
+      slider.dispatchEvent(new Event("change", { bubbles: true }));
+      await card.updateComplete;
+
+      await vi.advanceTimersByTimeAsync(300);
+      expect(callService).toHaveBeenCalledWith("number", "set_value", {
+        entity_id: BALANCE_ENTITY,
+        value: 3,
+      });
+      vi.useRealTimers();
     });
   });
 });

@@ -45,6 +45,21 @@
     "dimmer_entity": "Encja dimmera",
     "tone_bypass_entity": "Encja pomijania tonu"
   },
+  "card": {
+    "power_off": "Wyłącz",
+    "power_on": "Włącz",
+    "volume_down": "Ciszej",
+    "volume_up": "Głośniej",
+    "mute": "Wycisz",
+    "unmute": "Przywróć dźwięk",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "GŁOŚNOŚĆ",
+    "settings_title": "USTAWIENIA",
+    "source_select": "Wybierz źródło",
+    "more_sources": "+{count} więcej",
+    "unavailable": "—",
+    "speakers": "GŁOŚNIKI"
+  },
   "state": {
     "on": "Włączony",
     "off": "Wyłączony",

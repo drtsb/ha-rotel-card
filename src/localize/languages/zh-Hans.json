@@ -45,6 +45,21 @@
     "dimmer_entity": "调光实体",
     "tone_bypass_entity": "音调直通实体"
   },
+  "card": {
+    "power_off": "关闭电源",
+    "power_on": "开启电源",
+    "volume_down": "降低音量",
+    "volume_up": "增加音量",
+    "mute": "静音",
+    "unmute": "取消静音",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "音量",
+    "settings_title": "设置",
+    "source_select": "选择输入源",
+    "more_sources": "更多 {count} 个",
+    "unavailable": "—",
+    "speakers": "音箱"
+  },
   "state": {
     "on": "开启",
     "off": "关闭",

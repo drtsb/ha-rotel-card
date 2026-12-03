@@ -45,6 +45,21 @@
     "dimmer_entity": "Сущность диммера",
     "tone_bypass_entity": "Сущность обхода тона"
   },
+  "card": {
+    "power_off": "Выключить",
+    "power_on": "Включить",
+    "volume_down": "Уменьшить громкость",
+    "volume_up": "Увеличить громкость",
+    "mute": "Без звука",
+    "unmute": "Включить звук",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "ГРОМКОСТЬ",
+    "settings_title": "НАСТРОЙКИ",
+    "source_select": "Выбрать источник",
+    "more_sources": "+{count} ещё",
+    "unavailable": "—",
+    "speakers": "ДИНАМИКИ"
+  },
   "state": {
     "on": "Вкл",
     "off": "Выкл",

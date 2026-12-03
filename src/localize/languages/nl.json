@@ -45,6 +45,21 @@
     "dimmer_entity": "Dimmer entiteit",
     "tone_bypass_entity": "Toon Bypass entiteit"
   },
+  "card": {
+    "power_off": "Uitschakelen",
+    "power_on": "Insakelen",
+    "volume_down": "Volume verlagen",
+    "volume_up": "Volume verhogen",
+    "mute": "Dempen",
+    "unmute": "Geluid activeren",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "VOLUME",
+    "settings_title": "INSTELLINGEN",
+    "source_select": "Bron selecteren",
+    "more_sources": "+{count} meer",
+    "unavailable": "—",
+    "speakers": "LUIDSPREKERS"
+  },
   "state": {
     "on": "Aan",
     "off": "Uit",

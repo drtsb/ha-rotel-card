@@ -45,6 +45,21 @@
     "dimmer_entity": "Entité Variateur",
     "tone_bypass_entity": "Entité Bypass Tonal"
   },
+  "card": {
+    "power_off": "Éteindre",
+    "power_on": "Allumer",
+    "volume_down": "Baisser le volume",
+    "volume_up": "Augmenter le volume",
+    "mute": "Muet",
+    "unmute": "Réactiver le son",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "VOLUME",
+    "settings_title": "RÉGLAGES",
+    "source_select": "Sélectionner la source",
+    "more_sources": "+{count} de plus",
+    "unavailable": "—",
+    "speakers": "HAUT-PARLEURS"
+  },
   "state": {
     "on": "Allumé",
     "off": "Éteint",

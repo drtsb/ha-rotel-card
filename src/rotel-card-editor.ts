@@ -14,6 +14,13 @@ interface RotelCardConfig {
   hide_volume?: boolean;
   theme?: ThemePreset;
   volume_control?: VolumeControl;
+  /** Explicit entity IDs for tone/speaker controls (optional — auto-discovered if omitted). */
+  bass_entity?: string;
+  treble_entity?: string;
+  tone_bypass_entity?: string;
+  speaker_a_entity?: string;
+  speaker_b_entity?: string;
+  /** Legacy grouped settings entities (still supported for backwards compatibility). */
   settings_entities?: {
     bass?: string;
     treble?: string;
@@ -111,6 +118,11 @@ export class RotelCardEditor extends LitElement {
       },
       { name: "show_settings", selector: { boolean: {} } },
       { name: "hide_volume", selector: { boolean: {} } },
+      { name: "bass_entity", selector: { entity: { domain: "number" } } },
+      { name: "treble_entity", selector: { entity: { domain: "number" } } },
+      { name: "tone_bypass_entity", selector: { entity: { domain: "switch" } } },
+      { name: "speaker_a_entity", selector: { entity: { domain: "switch" } } },
+      { name: "speaker_b_entity", selector: { entity: { domain: "switch" } } },
     ];
 
     if (showSettings) {

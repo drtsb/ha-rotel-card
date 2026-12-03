@@ -86,7 +86,8 @@ var card$9 = {
 	settings_title: "SETTINGS",
 	source_select: "Select source",
 	more_sources: "+{count} more",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "SPEAKERS"
 };
 var settings$9 = {
 	bass: "BASS",
@@ -145,7 +146,8 @@ var card$8 = {
 	settings_title: "EINSTELLUNGEN",
 	source_select: "Quelle wählen",
 	more_sources: "+{count} weitere",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "LAUTSPRECHER"
 };
 var settings$8 = {
 	bass: "BASS",
@@ -204,7 +206,8 @@ var card$7 = {
 	settings_title: "RÉGLAGES",
 	source_select: "Sélectionner la source",
 	more_sources: "+{count} de plus",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "HAUT-PARLEURS"
 };
 var settings$7 = {
 	bass: "BASS",
@@ -263,7 +266,8 @@ var card$6 = {
 	settings_title: "AJUSTES",
 	source_select: "Seleccionar fuente",
 	more_sources: "+{count} más",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "ALTAVOCES"
 };
 var settings$6 = {
 	bass: "GRAVES",
@@ -322,7 +326,8 @@ var card$5 = {
 	settings_title: "IMPOSTAZIONI",
 	source_select: "Seleziona sorgente",
 	more_sources: "+{count} altro",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "DIFFUSORI"
 };
 var settings$5 = {
 	bass: "BASSI",
@@ -381,7 +386,8 @@ var card$4 = {
 	settings_title: "INSTELLINGEN",
 	source_select: "Bron selecteren",
 	more_sources: "+{count} meer",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "LUIDSPREKERS"
 };
 var settings$4 = {
 	bass: "BASS",
@@ -440,7 +446,8 @@ var card$3 = {
 	settings_title: "USTAWIENIA",
 	source_select: "Wybierz źródło",
 	more_sources: "+{count} więcej",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "GŁOŚNIKI"
 };
 var settings$3 = {
 	bass: "BASY",
@@ -499,7 +506,8 @@ var card$2 = {
 	settings_title: "CONFIGURAÇÕES",
 	source_select: "Selecionar fonte",
 	more_sources: "+{count} mais",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "ALTO-FALANTES"
 };
 var settings$2 = {
 	bass: "GRAVES",
@@ -558,7 +566,8 @@ var card$1 = {
 	settings_title: "设置",
 	source_select: "选择输入源",
 	more_sources: "更多 {count} 个",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "音箱"
 };
 var settings$1 = {
 	bass: "低音",
@@ -617,7 +626,8 @@ var card = {
 	settings_title: "НАСТРОЙКИ",
 	source_select: "Выбрать источник",
 	more_sources: "+{count} ещё",
-	unavailable: "—"
+	unavailable: "—",
+	speakers: "ДИНАМИКИ"
 };
 var settings = {
 	bass: "БАСС",
@@ -786,6 +796,11 @@ let RotelCardEditor = class RotelCardEditor extends i {
             },
             { name: "show_settings", selector: { boolean: {} } },
             { name: "hide_volume", selector: { boolean: {} } },
+            { name: "bass_entity", selector: { entity: { domain: "number" } } },
+            { name: "treble_entity", selector: { entity: { domain: "number" } } },
+            { name: "tone_bypass_entity", selector: { entity: { domain: "switch" } } },
+            { name: "speaker_a_entity", selector: { entity: { domain: "switch" } } },
+            { name: "speaker_b_entity", selector: { entity: { domain: "switch" } } },
         ];
         if (showSettings) {
             schema.push({ name: "settings_entities.bass", selector: { entity: { domain: "number" } } }, { name: "settings_entities.treble", selector: { entity: { domain: "number" } } }, { name: "settings_entities.balance", selector: { entity: { domain: "number" } } }, { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } }, { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } }, { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } }, { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } });

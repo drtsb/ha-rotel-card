@@ -45,6 +45,21 @@
     "dimmer_entity": "Dimmer-Entität",
     "tone_bypass_entity": "Tone Bypass Entität"
   },
+  "card": {
+    "power_off": "Ausschalten",
+    "power_on": "Einschalten",
+    "volume_down": "Leiser",
+    "volume_up": "Lauter",
+    "mute": "Stummschalten",
+    "unmute": "Ton einschalten",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "LAUTSTÄRKE",
+    "settings_title": "EINSTELLUNGEN",
+    "source_select": "Quelle wählen",
+    "more_sources": "+{count} weitere",
+    "unavailable": "—",
+    "speakers": "LAUTSPRECHER"
+  },
   "state": {
     "on": "Ein",
     "off": "Aus",

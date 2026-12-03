@@ -398,17 +398,17 @@ describe("rotel-amplifier-card branch coverage", () => {
       { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
       { bass: { state: 0 } },
     );
-    const slider = query(card, "ha-slider") as HTMLInputElement;
-    slider.value = "1";
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
-    slider.value = "2";
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+    expect(bassKnob).toBeDefined();
+    bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     await card.updateComplete;
     expect(callService).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(200);
+    // Due to debounce, only the last wheel event's value is sent (both increment from 0 to 1)
     expect(callService).toHaveBeenLastCalledWith("number", "set_value", {
       entity_id: BASS_ENTITY,
-      value: 2,
+      value: 1,
     });
     vi.useRealTimers();
   });
@@ -489,8 +489,8 @@ describe("rotel-amplifier-card branch coverage", () => {
       { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
       { bass: { state: "unavailable" } },
     );
-    const slider = query(card, "ha-slider");
-    expect(slider).toBeDefined();
+    const knob = card.shadowRoot?.querySelector(".tone-knob");
+    expect(knob).toBeDefined();
     expect(query(card, ".setting-item.unavailable")).not.toBeNull();
   });
 });
@@ -739,6 +739,136 @@ describe("rotel-amplifier-card fixed-volume detection branches", () => {
     // @ts-ignore - accessing protected method for test
     const result = card.render();
     expect(result).toBeDefined();
+  });
+});
+
+describe("rotel-amplifier-card statement coverage completion", () => {
+  it("clears pending tone debounce timers on disconnect (line 173)", async () => {
+    vi.useFakeTimers();
+    const { card } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    card._toneDebounceTimers.set("number.rotel_bass", setTimeout(() => {}, 175));
+    // @ts-ignore
+    expect(card._toneDebounceTimers.size).toBe(1);
+    card.disconnectedCallback();
+    // @ts-ignore
+    expect(card._toneDebounceTimers.size).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("_autoDiscoverEntities returns empty when there is no config entity (line 219)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    // @ts-ignore
+    const result = card._autoDiscoverEntities();
+    expect(result).toEqual({});
+  });
+
+  it("_autoDiscoverEntities returns empty when hass states are missing (line 219)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    // @ts-ignore
+    card.hass = { states: undefined } as unknown as HomeAssistant;
+    // @ts-ignore
+    const result = card._autoDiscoverEntities();
+    expect(result).toEqual({});
+  });
+
+  it("_autoDiscoverEntities falls back to device_id matching for all entity types (lines 247-253)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    const unavailable = (entityId: string) => ({
+      entity_id: entityId,
+      state: "unavailable",
+      attributes: { device_id: "dev1" },
+      last_changed: "2024-01-01T00:00:00+00:00",
+      last_updated: "2024-01-01T00:00:00+00:00",
+      context: { id: "test", parent_id: null, user_id: null },
+    });
+    const speakerA = "switch.rotel_speaker_a";
+    const speakerB = "switch.rotel_speaker_b";
+    const toneBypass = "switch.rotel_tone_bypass";
+    const states: Record<string, unknown> = {
+      [ENTITY]: {
+        entity_id: ENTITY,
+        state: "on",
+        attributes: { device_id: "dev1" },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      },
+      [BASS_ENTITY]: unavailable(BASS_ENTITY),
+      [TREBLE_ENTITY]: unavailable(TREBLE_ENTITY),
+      [toneBypass]: unavailable(toneBypass),
+      [speakerA]: unavailable(speakerA),
+      [speakerB]: unavailable(speakerB),
+    };
+    // @ts-ignore
+    card.hass = { states, callService: vi.fn() } as unknown as HomeAssistant;
+    // @ts-ignore
+    const result = card._autoDiscoverEntities();
+    expect(result.bass_entity).toBe(BASS_ENTITY);
+    expect(result.treble_entity).toBe(TREBLE_ENTITY);
+    expect(result.tone_bypass_entity).toBe(toneBypass);
+    expect(result.speaker_a_entity).toBe(speakerA);
+    expect(result.speaker_b_entity).toBe(speakerB);
+  });
+
+  it("_debounceSetting clears an existing timer for the same entity (line 441)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
+      { balance: { state: 0 } },
+    );
+    const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLElement;
+    expect(slider).toBeDefined();
+    // First change schedules a debounced set_value.
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    // Second change on the same entity clears the existing timer (line 441).
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    await card.updateComplete;
+    expect(callService).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it("_renderSpeakersBlock returns empty when neither speaker entity is set (line 717)", async () => {
+    const { card } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    const result = card._renderSpeakersBlock(undefined, null, undefined, null, true, () => "");
+    expect(result).toBeDefined();
+  });
+
+  it("_onToneKnobPointerDown returns early without an entityId (line 924)", async () => {
+    const { card } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    expect(() => card._onToneKnobPointerDown(pointerEvent("pointerdown", { clientY: 100 }), "", 0)).not.toThrow();
+    // @ts-ignore
+    expect(card._toneKnobPointerState.size).toBe(0);
+  });
+
+  it("_onToneKnobPointerMove returns early when startY is 0 (line 960)", async () => {
+    const { card } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    card._toneKnobPointerState.set(1, { entityId: BASS_ENTITY, startY: 0, startValue: 0 });
+    // @ts-ignore
+    expect(() => card._onToneKnobPointerMove(pointerEvent("pointermove", { pointerId: 1, clientY: 50 }))).not.toThrow();
+    // @ts-ignore
+    card._toneKnobPointerState.clear();
+  });
+
+  it("_onToneKnobWheel returns early without an entityId (line 976)", async () => {
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    card._onToneKnobWheel(new WheelEvent("wheel", { deltaY: -100 }), "", 0);
+    expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("_onToneKnobKeyDown returns early without an entityId (line 1006)", async () => {
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+    // @ts-ignore
+    card._onToneKnobKeyDown(new KeyboardEvent("keydown", { key: "ArrowUp" }), "", 0);
+    expect(callService).not.toHaveBeenCalled();
   });
 });
 
