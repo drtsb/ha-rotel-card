@@ -45,6 +45,21 @@
     "dimmer_entity": "Entità Dimmer",
     "tone_bypass_entity": "Entità Bypass Tonale"
   },
+  "card": {
+    "power_off": "Spegni",
+    "power_on": "Accendi",
+    "volume_down": "Abbassa volume",
+    "volume_up": "Alza volume",
+    "mute": "Muto",
+    "unmute": "Riattiva audio",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "VOLUME",
+    "settings_title": "IMPOSTAZIONI",
+    "source_select": "Seleziona sorgente",
+    "more_sources": "+{count} altro",
+    "unavailable": "—",
+    "speakers": "DIFFUSORI"
+  },
   "state": {
     "on": "Acceso",
     "off": "Spento",

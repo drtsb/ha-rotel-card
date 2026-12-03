@@ -398,17 +398,17 @@ describe("rotel-amplifier-card branch coverage", () => {
       { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
       { bass: { state: 0 } },
     );
-    const slider = query(card, "ha-slider") as HTMLInputElement;
-    slider.value = "1";
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
-    slider.value = "2";
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+    expect(bassKnob).toBeDefined();
+    bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     await card.updateComplete;
     expect(callService).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(200);
+    // Due to debounce, only the last wheel event's value is sent (both increment from 0 to 1)
     expect(callService).toHaveBeenLastCalledWith("number", "set_value", {
       entity_id: BASS_ENTITY,
-      value: 2,
+      value: 1,
     });
     vi.useRealTimers();
   });
@@ -489,8 +489,8 @@ describe("rotel-amplifier-card branch coverage", () => {
       { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
       { bass: { state: "unavailable" } },
     );
-    const slider = query(card, "ha-slider");
-    expect(slider).toBeDefined();
+    const knob = card.shadowRoot?.querySelector(".tone-knob");
+    expect(knob).toBeDefined();
     expect(query(card, ".setting-item.unavailable")).not.toBeNull();
   });
 });

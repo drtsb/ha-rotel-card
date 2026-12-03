@@ -456,19 +456,28 @@ describe("rotel-amplifier-card", () => {
     expect(panel.textContent).toContain("TREBLE");
   });
 
-  it("renders ha-slider for number entities with correct min/max/value", async () => {
+  it("renders tone knobs for bass/treble number entities", async () => {
     const { card } = await createCard(
-      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
-      { bass: { state: 5, min: -10, max: 10, step: 1 } }
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY } },
+      { bass: { state: 5, min: -10, max: 10, step: 1 }, treble: { state: -3, min: -10, max: 10, step: 1 } }
     );
 
-    const slider = query(card, "ha-slider") as HTMLInputElement;
-    expect(slider).toBeDefined();
-    // ha-slider in test environment may not expose min/max/value as properties
-    // but we can check the element is rendered with the right attributes
-    expect(slider.getAttribute("min")).toBe("-10");
-    expect(slider.getAttribute("max")).toBe("10");
-    expect(slider.getAttribute("step")).toBe("1");
+    // Check that tone knobs are rendered (they use custom SVG, not ha-slider)
+    const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+    expect(toneKnobs).toBeDefined();
+    expect(toneKnobs?.length).toBe(2);
+    
+    // Check labels
+    const labels = card.shadowRoot?.querySelectorAll(".tone-knob-label");
+    expect(labels?.length).toBe(2);
+    expect(labels?.[0].textContent).toContain("BASS");
+    expect(labels?.[1].textContent).toContain("TREBLE");
+    
+    // Check values
+    const values = card.shadowRoot?.querySelectorAll(".tone-knob-value");
+    expect(values?.length).toBe(2);
+    expect(values?.[0].textContent).toContain("+5");
+    expect(values?.[1].textContent).toContain("-3");
   });
 
   it("renders ha-switch for switch entities", async () => {
@@ -493,24 +502,26 @@ describe("rotel-amplifier-card", () => {
     expect(select.value).toBe("Medium");
   });
 
-  it("calls number.set_value when ha-slider changes", async () => {
+  it("calls number.set_value when tone knob changes", async () => {
     vi.useFakeTimers();
     const { card, callService } = await createCard(
       { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
       { bass: { state: 0 } }
     );
 
-    const slider = query(card, "ha-slider") as HTMLInputElement;
-    slider.value = "3";
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    // Find the bass tone knob and simulate a wheel event
+    const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+    expect(bassKnob).toBeDefined();
+    
+    bassKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
     await card.updateComplete;
 
-    // Advance timers past the 300ms debounce
-    await vi.advanceTimersByTimeAsync(300);
+    // Advance timers past the debounce
+    await vi.advanceTimersByTimeAsync(200);
 
     expect(callService).toHaveBeenCalledWith("number", "set_value", {
       entity_id: BASS_ENTITY,
-      value: 3,
+      value: 1,
     });
     vi.useRealTimers();
   });

@@ -1,4 +1,4 @@
-import { LitElement, html, css, PropertyValues } from "lit";
+import { LitElement, html, css, PropertyValues, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import {
   HomeAssistant,
@@ -14,6 +14,14 @@ type VolumeControl = "slider" | "knob";
 const VOLUME_MAX = 96;
 /** Debounce before sending volume changes to HA (protects the single Rotel TCP connection). */
 const VOLUME_DEBOUNCE_MS = 175;
+/** Debounce for tone controls (bass/treble) before sending to HA. */
+const TONE_DEBOUNCE_MS = 175;
+/** Tone control range: -10 .. +10 */
+const TONE_MIN = -10;
+const TONE_MAX = 10;
+/** Knob rotation range: -135° .. +135° (0 at 12 o'clock) */
+const KNOB_MIN_ANGLE = -135;
+const KNOB_MAX_ANGLE = 135;
 
 interface RotelCardConfig {
   type: string;
@@ -28,6 +36,13 @@ interface RotelCardConfig {
   theme?: ThemePreset;
   volume_control?: VolumeControl;
   custom_theme_vars?: Record<string, string>;
+  /** Explicit entity IDs for tone/speaker controls (optional — auto-discovered if omitted). */
+  bass_entity?: string;
+  treble_entity?: string;
+  tone_bypass_entity?: string;
+  speaker_a_entity?: string;
+  speaker_b_entity?: string;
+  /** Legacy grouped settings entities (still supported for backwards compatibility). */
   settings_entities?: {
     bass?: string;
     treble?: string;
@@ -71,6 +86,9 @@ export class RotelAmplifierCard extends LitElement {
 
   /** Debounce timer for volume changes coming from the rotary knob. */
   private _volumeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Debounce timers for tone controls (bass/treble). */
+  private _toneDebounceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
   /** Pointer drag tracking for the rotary knob. */
   private _knobPointerId: number | null = null;
@@ -151,6 +169,10 @@ export class RotelAmplifierCard extends LitElement {
       clearTimeout(this._volumeDebounceTimer);
       this._volumeDebounceTimer = null;
     }
+    for (const timer of this._toneDebounceTimers.values()) {
+      clearTimeout(timer);
+    }
+    this._toneDebounceTimers.clear();
     for (const timer of this._settingsDebounceTimers.values()) {
       clearTimeout(timer);
     }
@@ -183,6 +205,36 @@ export class RotelAmplifierCard extends LitElement {
 
     // Legacy attribute-based detection
     return isFixedVolumeActive(attrs);
+  }
+
+  /** Auto-discover tone/speaker entities by suffix from the main media_player entity ID. */
+  private _autoDiscoverEntities(): {
+    bass_entity?: string;
+    treble_entity?: string;
+    tone_bypass_entity?: string;
+    speaker_a_entity?: string;
+    speaker_b_entity?: string;
+  } {
+    const mainEntity = this._config?.entity;
+    if (!mainEntity || !this.hass?.states) return {};
+
+    const prefix = mainEntity.replace(/^media_player\./, "");
+    const candidates: Record<string, string> = {
+      bass_entity: `number.${prefix}_bass`,
+      treble_entity: `number.${prefix}_treble`,
+      tone_bypass_entity: `switch.${prefix}_tone_bypass`,
+      speaker_a_entity: `switch.${prefix}_speaker_a`,
+      speaker_b_entity: `switch.${prefix}_speaker_b`,
+    };
+
+    const found: Record<string, string> = {};
+    for (const [key, entityId] of Object.entries(candidates)) {
+      const state = this.hass.states[entityId];
+      if (state && state.state !== "unavailable" && state.state !== "unknown") {
+        found[key] = entityId;
+      }
+    }
+    return found;
   }
 
   private _call(service: string, data: Record<string, unknown> = {}) {
@@ -394,6 +446,29 @@ export class RotelAmplifierCard extends LitElement {
     this._callSettingsService("select", "select_option", entityId, { option: value });
   }
 
+  /** Debounced number.set_value for bass/treble with 150-200ms delay. */
+  private _handleToneChange(entityId: string, value: number): void {
+    const existing = this._toneDebounceTimers.get(entityId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this._callSettingsService("number", "set_value", entityId, { value });
+      this._toneDebounceTimers.delete(entityId);
+    }, TONE_DEBOUNCE_MS);
+    this._toneDebounceTimers.set(entityId, timer);
+  }
+
+  /** Convert tone value (-10..+10) to knob angle (-135..+135). */
+  private _toneToAngle(value: number): number {
+    const clamped = Math.max(TONE_MIN, Math.min(TONE_MAX, value));
+    return KNOB_MIN_ANGLE + ((clamped - TONE_MIN) / (TONE_MAX - TONE_MIN)) * (KNOB_MAX_ANGLE - KNOB_MIN_ANGLE);
+  }
+
+  /** Convert knob angle (-135..+135) to tone value (-10..+10). */
+  private _angleToTone(angle: number): number {
+    const clamped = Math.max(KNOB_MIN_ANGLE, Math.min(KNOB_MAX_ANGLE, angle));
+    return Math.round(TONE_MIN + ((clamped - KNOB_MIN_ANGLE) / (KNOB_MAX_ANGLE - KNOB_MIN_ANGLE)) * (TONE_MAX - TONE_MIN));
+  }
+
   protected render() {
     if (!this._config || !this.hass) return html``;
     const e = this._entity;
@@ -410,14 +485,22 @@ export class RotelAmplifierCard extends LitElement {
     const settingsEntities = this._config.settings_entities ?? {};
     const showSettings = this._config.show_settings === true;
 
+    // Auto-discover entities if not explicitly configured
+    const autoEntities = this._autoDiscoverEntities();
+    const bassEntity = this._config.bass_entity ?? settingsEntities.bass ?? autoEntities.bass_entity;
+    const trebleEntity = this._config.treble_entity ?? settingsEntities.treble ?? autoEntities.treble_entity;
+    const toneBypassEntity = this._config.tone_bypass_entity ?? settingsEntities.tone_bypass ?? autoEntities.tone_bypass_entity;
+    const speakerAEntity = this._config.speaker_a_entity ?? settingsEntities.speakers_a ?? autoEntities.speaker_a_entity;
+    const speakerBEntity = this._config.speaker_b_entity ?? settingsEntities.speakers_b ?? autoEntities.speaker_b_entity;
+
     // Fetch settings entity states
-    const bassState = settingsEntities.bass ? this.hass.states[settingsEntities.bass] : null;
-    const trebleState = settingsEntities.treble ? this.hass.states[settingsEntities.treble] : null;
+    const bassState = bassEntity ? this.hass.states[bassEntity] : null;
+    const trebleState = trebleEntity ? this.hass.states[trebleEntity] : null;
     const balanceState = settingsEntities.balance ? this.hass.states[settingsEntities.balance] : null;
-    const speakersAState = settingsEntities.speakers_a ? this.hass.states[settingsEntities.speakers_a] : null;
-    const speakersBState = settingsEntities.speakers_b ? this.hass.states[settingsEntities.speakers_b] : null;
+    const speakersAState = speakerAEntity ? this.hass.states[speakerAEntity] : null;
+    const speakersBState = speakerBEntity ? this.hass.states[speakerBEntity] : null;
     const dimmerState = settingsEntities.dimmer ? this.hass.states[settingsEntities.dimmer] : null;
-    const toneBypassState = settingsEntities.tone_bypass ? this.hass.states[settingsEntities.tone_bypass] : null;
+    const toneBypassState = toneBypassEntity ? this.hass.states[toneBypassEntity] : null;
 
     // Check if any settings entities are actually configured and available
     const configuredSettings = [
@@ -489,23 +572,24 @@ export class RotelAmplifierCard extends LitElement {
                 ${t("card", "more_sources", { count: sources.length - 12 })}
               </div>
             ` : ""}
-          </div>
-          ${hasSettingsToShow ? html`
-            <div class="settings-panel">
-              <div class="settings-header">
-                <span class="settings-title">${t("card", "settings_title")}</span>
-              </div>
-              <div class="settings-grid">
-                ${this._renderNumberSetting(t("settings", "bass"), bassState, settingsEntities.bass)}
-                ${this._renderNumberSetting(t("settings", "treble"), trebleState, settingsEntities.treble)}
-                ${this._renderNumberSetting(t("settings", "balance"), balanceState, settingsEntities.balance)}
-                ${this._renderSwitchSetting(t("settings", "speakers_a"), speakersAState, settingsEntities.speakers_a)}
-                ${this._renderSwitchSetting(t("settings", "speakers_b"), speakersBState, settingsEntities.speakers_b)}
-                ${this._renderSwitchSetting(t("settings", "tone_bypass"), toneBypassState, settingsEntities.tone_bypass)}
-                ${this._renderSelectSetting(t("settings", "dimmer"), dimmerState, settingsEntities.dimmer)}
-              </div>
             </div>
-          ` : ""}
+            ${(speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
+            ${hasSettingsToShow ? html`
+              <div class="settings-panel">
+                <div class="settings-header">
+                  <span class="settings-title">${t("card", "settings_title")}</span>
+                </div>
+                <div class="settings-grid">
+                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, toneBypassState, toneBypassEntity)}
+                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, toneBypassState, toneBypassEntity)}
+                  ${this._renderNumberSetting(t("settings", "balance"), balanceState, settingsEntities.balance)}
+                  ${this._renderSwitchSetting(t("settings", "speakers_a"), speakersAState, speakerAEntity)}
+                  ${this._renderSwitchSetting(t("settings", "speakers_b"), speakersBState, speakerBEntity)}
+                  ${this._renderSwitchSetting(t("settings", "tone_bypass"), toneBypassState, toneBypassEntity)}
+                  ${this._renderSelectSetting(t("settings", "dimmer"), dimmerState, settingsEntities.dimmer)}
+                </div>
+              </div>
+            ` : ""}
         </div>
       </ha-card>
     `;
@@ -593,6 +677,339 @@ export class RotelAmplifierCard extends LitElement {
     if (value > 0) return `+${value}`;
     if (value < 0) return String(value);
     return "0";
+  }
+
+  /** Render the SPEAKERS A/B block with round metal buttons and blue LEDs. */
+  private _renderSpeakersBlock(
+    speakerAEntity: string | undefined,
+    speakerAState: { state: string } | null,
+    speakerBEntity: string | undefined,
+    speakerBState: { state: string } | null,
+    on: boolean,
+    t: (ns: keyof import("./localize/localize").TranslationKeys, key: string, params?: Record<string, string | number>) => string
+  ) {
+    if (!speakerAEntity && !speakerBEntity) return html``;
+
+    const speakerAOn = speakerAState?.state === "on" && on;
+    const speakerBOn = speakerBState?.state === "on" && on;
+
+    return html`
+      <div class="speakers-block">
+        <div class="speakers-label">${t("card", "speakers")}</div>
+        <div class="speakers-buttons">
+          ${speakerAEntity ? html`
+            <button
+              class="speaker-btn ${speakerAOn ? "active" : ""} ${!on ? "disabled" : ""}"
+              aria-label=${t("card", "source_select", { source: "A" })}
+              aria-pressed=${speakerAOn}
+              ?disabled=${!on}
+              @click=${() => this._handleSwitchChange(speakerAEntity, { target: { checked: !speakerAOn } } as unknown as Event)}
+            >
+              <div class="speaker-led" aria-hidden="true"></div>
+              <span class="speaker-letter">A</span>
+            </button>
+          ` : ""}
+          ${speakerBEntity ? html`
+            <button
+              class="speaker-btn ${speakerBOn ? "active" : ""} ${!on ? "disabled" : ""}"
+              aria-label=${t("card", "source_select", { source: "B" })}
+              aria-pressed=${speakerBOn}
+              ?disabled=${!on}
+              @click=${() => this._handleSwitchChange(speakerBEntity, { target: { checked: !speakerBOn } } as unknown as Event)}
+            >
+              <div class="speaker-led" aria-hidden="true"></div>
+              <span class="speaker-letter">B</span>
+            </button>
+          ` : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  /** Render a compact metal tone knob (Bass/Treble) with bipolar SVG arc. */
+  private _renderToneKnob(
+    label: string,
+    stateObj: { state: string; attributes: Record<string, unknown> } | null,
+    entityId: string | undefined,
+    toneBypassState: { state: string } | null,
+    toneBypassEntity: string | undefined
+  ) {
+    if (!stateObj || !entityId) return nothing;
+
+    const toneBypassOn = toneBypassState?.state === "on";
+    const on = this._isOn;
+    const disabled = toneBypassOn || !on;
+    const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
+    const value = Number(stateObj.state);
+    const isNaNValue = Number.isNaN(value);
+    const angle = this._toneToAngle(isNaNValue ? 0 : value);
+
+    // Knob dimensions
+    const radius = 54;
+    const strokeWidth = 6;
+    const trackRadius = radius - strokeWidth / 2;
+    const circumference = 2 * Math.PI * trackRadius;
+    const sweepAngle = 270; // -135 to +135
+    const arcLength = (sweepAngle / 360) * circumference;
+
+    // Calculate arc for value (0 at 12 o'clock = -90° in SVG, but our 0 is at -135° -> 12 o'clock)
+    // Value -10 = -135° (left), 0 = 0° (12 o'clock), +10 = +135° (right)
+    let valueArc = 0;
+    if (!isNaNValue && value !== 0) {
+      const valueAngle = this._toneToAngle(value);
+      const startAngle = KNOB_MIN_ANGLE; // -135°
+      const endAngle = valueAngle;
+      const sweep = endAngle - startAngle;
+      valueArc = (Math.abs(sweep) / sweepAngle) * arcLength;
+    }
+
+    // Determine arc direction and position
+    const arcTransform = `rotate(${KNOB_MIN_ANGLE} ${radius} ${radius})`; // Rotate so 0 is at 12 o'clock
+
+    const displayValue = isNaNValue ? "—" : this._formatToneValue(value);
+    const unavailLabel = localize(this.hass, "card", "unavailable");
+    const viewBoxSize = radius * 2;
+    const trackRadiusPx = trackRadius;
+    const trackDashArray = `${arcLength} ${circumference}`;
+    const angleTransform = `rotate(${angle} ${radius} ${radius})`;
+
+    // Render SVG separately to avoid parser issues
+    const svg = this._renderToneKnobSvg(radius, trackRadiusPx, strokeWidth, arcTransform, trackDashArray, angleTransform, isNaNValue, value, valueArc, circumference, angle);
+
+    return html`
+      <div class="setting-item tone-knob-item ${unavailable ? "unavailable" : ""} ${disabled ? "disabled" : ""}">
+        <div class="tone-knob-wrapper" ?data-disabled=${disabled}>
+          <div
+            class="tone-knob ${disabled ? "disabled" : ""}"
+            role="slider"
+            tabindex=${disabled ? "-1" : "0"}
+            aria-valuemin=${TONE_MIN}
+            aria-valuemax=${TONE_MAX}
+            aria-valuenow=${isNaNValue ? 0 : value}
+            aria-disabled=${disabled ? "true" : "false"}
+            aria-label=${label}
+            @pointerdown=${(e: PointerEvent) => this._onToneKnobPointerDown(e, entityId, value)}
+            @pointermove=${(e: PointerEvent) => this._onToneKnobPointerMove(e)}
+            @pointerup=${() => this._onToneKnobPointerUp()}
+            @pointercancel=${() => this._onToneKnobPointerUp()}
+            @wheel=${(e: WheelEvent) => this._onToneKnobWheel(e, entityId, value)}
+            @keydown=${(e: KeyboardEvent) => this._onToneKnobKeyDown(e, entityId, value)}
+          >
+            ${svg}
+            <div class="tone-knob-label">${label}</div>
+            <div class="tone-knob-value">${unavailable ? unavailLabel : displayValue}</div>
+        </div>
+        ${label === localize(this.hass, "settings", "treble") && toneBypassState && toneBypassEntity
+          ? this._renderToneBypassButton(toneBypassState, toneBypassEntity, on)
+          : nothing}
+      </div>
+    `;
+  }
+
+  private _renderToneBypassButton(
+    toneBypassState: { state: string },
+    toneBypassEntity: string,
+    on: boolean
+  ) {
+    return html`
+      <div class="tone-bypass-wrapper">
+        <button
+          class="tone-bypass-btn ${toneBypassState.state === "on" ? "active" : ""} ${!on ? "disabled" : ""}"
+          aria-label=${localize(this.hass, "settings", "tone_bypass")}
+          aria-pressed=${toneBypassState.state === "on"}
+          ?disabled=${!on}
+          @click=${() => this._handleSwitchChange(toneBypassEntity, { target: { checked: toneBypassState.state !== "on" } } as unknown as Event)}
+        >
+          <span class="tone-bypass-label">${localize(this.hass, "settings", "tone_bypass")}</span>
+          <div class="tone-bypass-led" aria-hidden="true"></div>
+        </button>
+      </div>
+    `;
+  }
+
+  private _renderToneKnobSvg(
+    radius: number,
+    trackRadius: number,
+    strokeWidth: number,
+    arcTransform: string,
+    trackDashArray: string,
+    angleTransform: string,
+    isNaNValue: boolean,
+    value: number,
+    valueArc: number,
+    circumference: number,
+    angle: number
+  ) {
+    const valueArcHtml = !isNaNValue && value !== 0
+      ? html`
+          <circle class="tone-knob-value-arc ${value > 0 ? "positive" : "negative"}"
+            cx=${radius} cy=${radius} r=${trackRadius}
+            fill="none" stroke-width=${strokeWidth}
+            stroke-dasharray=${`${valueArc} ${circumference}`}
+            transform=${arcTransform}></circle>
+        `
+      : nothing;
+
+    return html`
+      <svg class="tone-knob-svg" viewBox="0 0 ${radius * 2} ${radius * 2}" aria-hidden="true">
+        <defs>
+          <radialGradient id="tone-knob-metal" cx="38%" cy="32%" r="75%">
+            <stop offset="0%" stop-color="var(--knob-highlight, #f4f4f4)"></stop>
+            <stop offset="55%" stop-color="var(--knob-mid, #c2c2c2)"></stop>
+            <stop offset="100%" stop-color="var(--knob-low, #8a8a8a)"></stop>
+          </radialGradient>
+        </defs>
+        <!-- Track ring (recessed) -->
+        <circle class="tone-knob-track" cx=${radius} cy=${radius} r=${trackRadius}
+          fill="none" stroke-width=${strokeWidth}
+          stroke-dasharray=${trackDashArray}
+          transform=${arcTransform}></circle>
+        <!-- Value arc (bipolar: left for negative, right for positive) -->
+        ${valueArcHtml}
+        <!-- Knob body -->
+        <circle class="tone-knob-body" cx=${radius} cy=${radius} r="40" fill="url(#tone-knob-metal)"></circle>
+        <!-- Indicator mark -->
+        <g class="tone-knob-indicator" transform=${angleTransform}>
+          <rect class="tone-knob-mark" x=${radius - 2} y="16" width="4" height="18" rx="2"></rect>
+        </g>
+      </svg>
+    `;
+  }
+
+  // Tone knob pointer tracking
+  private _toneKnobPointerId: number | null = null;
+  private _toneKnobEntityId: string | null = null;
+  private _toneKnobStartAngle = 0;
+  private _toneKnobStartValue = 0;
+  private _toneKnobStartY = 0;
+
+  private _onToneKnobPointerDown(e: PointerEvent, entityId: string, currentValue: number): void {
+    if (!entityId || !this._config) return;
+    const on = this._isOn;
+    let toneBypassEntityId: string | undefined;
+    const configToneBypass = this._config.tone_bypass_entity;
+    const settingsToneBypass = this._config.settings_entities?.tone_bypass;
+    if (configToneBypass) {
+      toneBypassEntityId = configToneBypass;
+    } else if (settingsToneBypass) {
+      toneBypassEntityId = settingsToneBypass;
+    }
+    let toneBypassState: { state: string } | null = null;
+    if (toneBypassEntityId) {
+      toneBypassState = this.hass.states[toneBypassEntityId] as { state: string } | null;
+    }
+    let toneBypassOn = false;
+    if (toneBypassState) {
+      toneBypassOn = toneBypassState.state === "on";
+    }
+    if (!on || toneBypassOn) return;
+
+    const target = e.currentTarget as HTMLElement | null;
+    this._toneKnobPointerId = e.pointerId;
+    this._toneKnobEntityId = entityId;
+    this._toneKnobStartY = e.clientY;
+    this._toneKnobStartValue = currentValue;
+    if (target) {
+      try { target.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    }
+    e.preventDefault();
+  }
+
+  private _onToneKnobPointerMove(e: PointerEvent): void {
+    if (this._toneKnobPointerId !== e.pointerId || !this._toneKnobEntityId) return;
+    // Vertical drag: up increases, down decreases
+    const deltaY = this._toneKnobStartY - e.clientY;
+    // Map pixel delta to angle delta (approx 1.5 degrees per pixel)
+    const angleDelta = deltaY * 1.5;
+    const newAngle = Math.max(KNOB_MIN_ANGLE, Math.min(KNOB_MAX_ANGLE, this._toneToAngle(this._toneKnobStartValue) + angleDelta));
+    const newValue = this._angleToTone(newAngle);
+    this._handleToneChange(this._toneKnobEntityId, newValue);
+    e.preventDefault();
+  }
+
+  private _onToneKnobPointerUp(): void {
+    this._toneKnobPointerId = null;
+    this._toneKnobEntityId = null;
+    this._toneKnobStartY = 0;
+  }
+
+  private _onToneKnobWheel(e: WheelEvent, entityId: string, currentValue: number): void {
+    if (!entityId || !this._config) return;
+    const on = this._isOn;
+    let toneBypassEntityId: string | undefined;
+    const configToneBypass = this._config.tone_bypass_entity;
+    const settingsToneBypass = this._config.settings_entities?.tone_bypass;
+    if (configToneBypass) {
+      toneBypassEntityId = configToneBypass;
+    } else if (settingsToneBypass) {
+      toneBypassEntityId = settingsToneBypass;
+    }
+    let toneBypassState: { state: string } | null = null;
+    if (toneBypassEntityId) {
+      toneBypassState = this.hass.states[toneBypassEntityId] as { state: string } | null;
+    }
+    let toneBypassOn = false;
+    if (toneBypassState) {
+      toneBypassOn = toneBypassState.state === "on";
+    }
+    if (!on || toneBypassOn) return;
+    e.preventDefault();
+    const direction = e.deltaY < 0 ? 1 : -1;
+    const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + direction));
+    this._handleToneChange(entityId, newValue);
+  }
+
+  private _onToneKnobKeyDown(e: KeyboardEvent, entityId: string, currentValue: number): void {
+    if (!entityId || !this._config) return;
+    const on = this._isOn;
+    let toneBypassEntityId: string | undefined;
+    const configToneBypass = this._config.tone_bypass_entity;
+    const settingsToneBypass = this._config.settings_entities?.tone_bypass;
+    if (configToneBypass) {
+      toneBypassEntityId = configToneBypass;
+    } else if (settingsToneBypass) {
+      toneBypassEntityId = settingsToneBypass;
+    }
+    let toneBypassState: { state: string } | null = null;
+    if (toneBypassEntityId) {
+      toneBypassState = this.hass.states[toneBypassEntityId] as { state: string } | null;
+    }
+    let toneBypassOn = false;
+    if (toneBypassState) {
+      toneBypassOn = toneBypassState.state === "on";
+    }
+    if (!on || toneBypassOn) return;
+
+    let delta = 0;
+    switch (e.key) {
+      case "ArrowUp":
+      case "ArrowRight":
+        delta = 1;
+        break;
+      case "ArrowDown":
+      case "ArrowLeft":
+        delta = -1;
+        break;
+      case "PageUp":
+        delta = 5;
+        break;
+      case "PageDown":
+        delta = -5;
+        break;
+      case "Home":
+        this._handleToneChange(entityId, 0);
+        e.preventDefault();
+        return;
+      case "End":
+        this._handleToneChange(entityId, TONE_MAX);
+        e.preventDefault();
+        return;
+      default:
+        return;
+    }
+    e.preventDefault();
+    const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + delta));
+    this._handleToneChange(entityId, newValue);
   }
 
   private _renderVfdLine2(
@@ -1137,6 +1554,227 @@ export class RotelAmplifierCard extends LitElement {
       }
       .setting-item.unavailable .setting-value {
         color: var(--rotel-text-muted, var(--secondary-text-color, #888));
+      }
+
+      /* SPEAKERS A/B block */
+      .speakers-block {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 1rem 0;
+        border-top: 1px solid var(--rotel-border, #333);
+        border-bottom: 1px solid var(--rotel-border, #333);
+        margin: 0.5rem 0;
+      }
+      .speakers-label {
+        font-size: 0.625rem;
+        font-weight: 700;
+        letter-spacing: 2px;
+        color: var(--rotel-accent, #c9a227);
+        text-transform: uppercase;
+      }
+      .speakers-buttons {
+        display: flex;
+        gap: 1.5rem;
+      }
+      .speaker-btn {
+        position: relative;
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        border: none;
+        outline: none;
+        cursor: pointer;
+        background: var(--rotel-button-color, linear-gradient(135deg, #fdfdfd 0%, #c3c3c3 100%));
+        box-shadow: 0 0.25rem 0.3125rem rgba(0,0,0,0.3), inset 0 0.125rem 0.1875rem rgba(255,255,255,0.9), inset 0 -0.125rem 0.1875rem rgba(0,0,0,0.2);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.25rem;
+        transition: transform 0.05s ease, box-shadow 0.05s ease;
+      }
+      .speaker-btn::before {
+        content: '';
+        position: absolute;
+        top: -0.1875rem;
+        left: -0.1875rem;
+        right: -0.1875rem;
+        bottom: -0.1875rem;
+        border-radius: 50%;
+        background: var(--rotel-border-button, linear-gradient(135deg, #999 0%, #e6e6e6 100%));
+        z-index: -1;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.8);
+      }
+      .speaker-btn:active {
+        transform: translateY(0.125rem);
+        box-shadow: 0 1px 1px rgba(0,0,0,0.2), inset 0 0.1875rem 0.3125rem rgba(0,0,0,0.5), inset 0 -1px 2px rgba(255,255,255,0.4);
+      }
+      .speaker-btn[disabled] {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .speaker-btn:focus-visible {
+        outline: 2px solid var(--rotel-accent, #c9a227);
+        outline-offset: 2px;
+      }
+      .speaker-led {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--rotel-text-muted, #2a2a2a);
+        box-shadow: inset 0 1px 2px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.4);
+        transition: all 0.3s ease;
+      }
+      .speaker-btn.active .speaker-led {
+        background: #0078ff;
+        box-shadow: 0 0 0.25rem #0078ff, 0 0 0.5rem #0078ff, inset 0 1px 2px rgba(255,255,255,0.8);
+      }
+      .speaker-letter {
+        font-family: 'Arial', sans-serif;
+        font-size: 0.875rem;
+        font-weight: 700;
+        color: var(--rotel-panel-text, #333);
+        text-transform: uppercase;
+        text-shadow: 0 1px 0 rgba(255,255,255,0.6);
+      }
+
+      /* Tone knobs (Bass/Treble) */
+      .tone-knob-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .tone-knob-wrapper {
+        position: relative;
+      }
+      .tone-knob {
+        width: 108px;
+        height: 108px;
+        touch-action: none;
+        cursor: ns-resize;
+        user-select: none;
+        -webkit-user-select: none;
+        outline: none;
+      }
+      .tone-knob:focus-visible {
+        outline: 2px solid var(--rotel-accent, #c9a227);
+        outline-offset: 4px;
+        border-radius: 50%;
+      }
+      .tone-knob.disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+      }
+      .tone-knob-svg { width: 100%; height: 100%; display: block; }
+      .tone-knob-track {
+        stroke: #0a1a2a;
+        stroke-linecap: round;
+      }
+      .tone-knob-value-arc {
+        stroke-linecap: round;
+        filter: drop-shadow(0 0 3px rgba(30, 144, 255, 0.85));
+        transition: stroke-dasharray 0.08s linear;
+      }
+      .tone-knob-value-arc.positive {
+        stroke: #1e90ff; /* Blue for positive (boost) */
+      }
+      .tone-knob-value-arc.negative {
+        stroke: #ff4444; /* Red for negative (cut) */
+      }
+      .tone-knob-body {
+        stroke: var(--rotel-border, #999);
+        stroke-width: 1;
+        filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+      }
+      .tone-knob-mark { fill: var(--rotel-accent, #c9a227); }
+      .tone-knob.disabled .tone-knob-value-arc {
+        filter: none;
+        opacity: 0.5;
+      }
+      .tone-knob.disabled .tone-knob-mark { fill: var(--rotel-text-muted, #888); }
+      .tone-knob-label {
+        font-size: 0.625rem;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: var(--rotel-text-muted, var(--secondary-text-color, #888));
+        text-transform: uppercase;
+      }
+      .tone-knob-value {
+        font-size: 1rem;
+        font-weight: 500;
+        color: var(--rotel-display-text, #c9a227);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      }
+
+      /* Tone Bypass button */
+      .tone-bypass-wrapper {
+        margin-top: 0.5rem;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+      }
+      .tone-bypass-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.5rem 1rem;
+        border-radius: 4px;
+        border: none;
+        outline: none;
+        cursor: pointer;
+        background: var(--rotel-button-color, linear-gradient(135deg, #fdfdfd 0%, #c3c3c3 100%));
+        box-shadow: 0 2px 4px rgba(0,0,0,0.2), inset 0 1px 1px rgba(255,255,255,0.9), inset 0 -1px 2px rgba(0,0,0,0.1);
+        font-family: 'Arial', sans-serif;
+        font-size: 0.625rem;
+        font-weight: 700;
+        letter-spacing: 1px;
+        color: var(--rotel-panel-text, #333);
+        text-transform: uppercase;
+        transition: transform 0.05s ease, box-shadow 0.05s ease;
+      }
+      .tone-bypass-btn::before {
+        content: '';
+        position: absolute;
+        top: -2px;
+        left: -2px;
+        right: -2px;
+        bottom: -2px;
+        border-radius: 6px;
+        background: var(--rotel-border-button, linear-gradient(135deg, #999 0%, #e6e6e6 100%));
+        z-index: -1;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.8);
+      }
+      .tone-bypass-btn:active {
+        transform: translateY(0.125rem);
+        box-shadow: 0 1px 1px rgba(0,0,0,0.2), inset 0 2px 4px rgba(0,0,0,0.3), inset 0 -1px 2px rgba(255,255,255,0.4);
+      }
+      .tone-bypass-btn[disabled] {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .tone-bypass-btn:focus-visible {
+        outline: 2px solid var(--rotel-accent, #c9a227);
+        outline-offset: 2px;
+      }
+      .tone-bypass-btn.active {
+        background: linear-gradient(135deg, #e0e0e0 0%, #b0b0b0 100%);
+        box-shadow: inset 0 2px 4px rgba(0,0,0,0.3), inset 0 -1px 2px rgba(255,255,255,0.4);
+      }
+      .tone-bypass-led {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--rotel-text-muted, #2a2a2a);
+        box-shadow: inset 0 1px 2px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.4);
+        transition: all 0.3s ease;
+      }
+      .tone-bypass-btn.active .tone-bypass-led {
+        background: #0078ff;
+        box-shadow: 0 0 0.25rem #0078ff, 0 0 0.5rem #0078ff, inset 0 1px 2px rgba(255,255,255,0.8);
       }
     `;
   }

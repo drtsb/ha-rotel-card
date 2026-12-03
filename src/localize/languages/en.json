@@ -45,6 +45,21 @@
     "dimmer_entity": "Dimmer entity",
     "tone_bypass_entity": "Tone Bypass entity"
   },
+  "card": {
+    "power_off": "Power off",
+    "power_on": "Power on",
+    "volume_down": "Volume down",
+    "volume_up": "Volume up",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume_fixed": "VOL FIX",
+    "volume_label": "VOLUME",
+    "settings_title": "SETTINGS",
+    "source_select": "Select source",
+    "more_sources": "+{count} more",
+    "unavailable": "—",
+    "speakers": "SPEAKERS"
+  },
   "state": {
     "on": "On",
     "off": "Off",
