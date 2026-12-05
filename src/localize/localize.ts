@@ -74,7 +74,7 @@ export function localize(
   params?: Record<string, string | number>
 ): string {
   const lang = getLanguage(hass);
-  const dict = languages[lang];
+  const dict = languages[lang] ?? languages[FALLBACK_LANG];
   const ns = dict[namespace] as Record<string, string> | undefined;
 
   if (!ns) return key;

@@ -721,7 +721,7 @@ function getLanguage(hass) {
 }
 function localize(hass, namespace, key, params) {
     const lang = getLanguage(hass);
-    const dict = languages[lang];
+    const dict = languages[lang] ?? languages[FALLBACK_LANG];
     const ns = dict[namespace];
     if (!ns)
         return key;
