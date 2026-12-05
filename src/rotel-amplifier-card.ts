@@ -162,8 +162,40 @@ export class RotelAmplifierCard extends LitElement {
     }
   }
 
-  static getStubConfig(): Partial<RotelCardConfig> {
-    return { entity: "media_player.rotel", show_name: true, show_volume: true, show_inputs: true };
+  static getStubConfig(hass?: HomeAssistant): Partial<RotelCardConfig> {
+    const INTEGRATION_DOMAIN = "rotel_control";
+
+    let entity = "";
+
+    if (hass) {
+      const entities = (hass as unknown as { entities?: Record<string, { entity_id?: string; platform?: string }> }).entities;
+      if (entities) {
+        const rotelEntities = Object.values(entities).filter(
+          (e) => e?.entity_id?.startsWith("media_player.") && e?.platform === INTEGRATION_DOMAIN
+        );
+        if (rotelEntities.length > 0) {
+          entity = rotelEntities[0].entity_id as string;
+        }
+      }
+
+      if (!entity && hass.states) {
+        const states = Object.keys(hass.states);
+        const rotelMediaPlayers = states.filter((id) => id.startsWith("media_player.") && id.includes("rotel"));
+        if (rotelMediaPlayers.length > 0) {
+          entity = rotelMediaPlayers[0];
+        }
+      }
+
+      if (!entity && hass.states) {
+        const states = Object.keys(hass.states);
+        const mediaPlayers = states.filter((id) => id.startsWith("media_player."));
+        if (mediaPlayers.length > 0) {
+          entity = mediaPlayers[0];
+        }
+      }
+    }
+
+    return { entity, show_name: true, show_volume: true, show_inputs: true };
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {

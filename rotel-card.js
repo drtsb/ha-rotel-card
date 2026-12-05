@@ -721,7 +721,7 @@ function getLanguage(hass) {
 }
 function localize(hass, namespace, key, params) {
     const lang = getLanguage(hass);
-    const dict = languages[lang];
+    const dict = languages[lang] ?? languages[FALLBACK_LANG];
     const ns = dict[namespace];
     if (!ns)
         return key;
@@ -1011,8 +1011,33 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             card.style.setProperty(name, String(value));
         }
     }
-    static getStubConfig() {
-        return { entity: "media_player.rotel", show_name: true, show_volume: true, show_inputs: true };
+    static getStubConfig(hass) {
+        const INTEGRATION_DOMAIN = "rotel_control";
+        let entity = "";
+        if (hass) {
+            const entities = hass.entities;
+            if (entities) {
+                const rotelEntities = Object.values(entities).filter((e) => e?.entity_id?.startsWith("media_player.") && e?.platform === INTEGRATION_DOMAIN);
+                if (rotelEntities.length > 0) {
+                    entity = rotelEntities[0].entity_id;
+                }
+            }
+            if (!entity && hass.states) {
+                const states = Object.keys(hass.states);
+                const rotelMediaPlayers = states.filter((id) => id.startsWith("media_player.") && id.includes("rotel"));
+                if (rotelMediaPlayers.length > 0) {
+                    entity = rotelMediaPlayers[0];
+                }
+            }
+            if (!entity && hass.states) {
+                const states = Object.keys(hass.states);
+                const mediaPlayers = states.filter((id) => id.startsWith("media_player."));
+                if (mediaPlayers.length > 0) {
+                    entity = mediaPlayers[0];
+                }
+            }
+        }
+        return { entity, show_name: true, show_volume: true, show_inputs: true };
     }
     shouldUpdate(changed) {
         if (!this._config)
