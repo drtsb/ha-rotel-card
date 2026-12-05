@@ -32,6 +32,7 @@
     "volume_control_slider": "Curseur",
     "show_settings": "Afficher le panneau de réglages",
     "hide_volume": "Masquer les contrôles de volume",
+    "theme_auto": "Automatique (thème HA)",
     "theme_silver": "Argent",
     "theme_black": "Noir",
     "theme_champagne": "Champagne",

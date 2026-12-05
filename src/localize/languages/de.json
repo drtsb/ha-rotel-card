@@ -32,6 +32,7 @@
     "volume_control_slider": "Schieberegler",
     "show_settings": "Einstellungsbereich anzeigen",
     "hide_volume": "Lautstärkeregelung ausblenden",
+    "theme_auto": "Automatisch (HA-Design)",
     "theme_silver": "Silber",
     "theme_black": "Schwarz",
     "theme_champagne": "Champagner",

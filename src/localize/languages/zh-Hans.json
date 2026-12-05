@@ -32,6 +32,7 @@
     "volume_control_slider": "滑块",
     "show_settings": "显示设置面板",
     "hide_volume": "隐藏音量控制",
+    "theme_auto": "自动（HA 主题）",
     "theme_silver": "银色",
     "theme_black": "黑色",
     "theme_champagne": "香槟金",
