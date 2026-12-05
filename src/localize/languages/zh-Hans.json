@@ -43,7 +43,8 @@
     "speakers_a_entity": "音箱 A 实体",
     "speakers_b_entity": "音箱 B 实体",
     "dimmer_entity": "调光实体",
-    "tone_bypass_entity": "音调直通实体"
+    "tone_bypass_entity": "音调直通实体",
+    "advanced_entities": "高级实体"
   },
   "card": {
     "power_off": "关闭电源",

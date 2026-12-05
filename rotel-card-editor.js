@@ -119,7 +119,8 @@ var editor$9 = {
 	speakers_a_entity: "Speakers A entity",
 	speakers_b_entity: "Speakers B entity",
 	dimmer_entity: "Dimmer entity",
-	tone_bypass_entity: "Tone Bypass entity"
+	tone_bypass_entity: "Tone Bypass entity",
+	advanced_entities: "Advanced entities"
 };
 var state$9 = {
 	on: "On",
@@ -179,7 +180,8 @@ var editor$8 = {
 	speakers_a_entity: "Lautsprecher A Entität",
 	speakers_b_entity: "Lautsprecher B Entität",
 	dimmer_entity: "Dimmer-Entität",
-	tone_bypass_entity: "Tone Bypass Entität"
+	tone_bypass_entity: "Tone Bypass Entität",
+	advanced_entities: "Erweiterte Entitäten"
 };
 var state$8 = {
 	on: "Ein",
@@ -239,7 +241,8 @@ var editor$7 = {
 	speakers_a_entity: "Entité Haut-parleurs A",
 	speakers_b_entity: "Entité Haut-parleurs B",
 	dimmer_entity: "Entité Variateur",
-	tone_bypass_entity: "Entité Bypass Tonal"
+	tone_bypass_entity: "Entité Bypass Tonal",
+	advanced_entities: "Entités avancées"
 };
 var state$7 = {
 	on: "Allumé",
@@ -299,7 +302,8 @@ var editor$6 = {
 	speakers_a_entity: "Entidad Altavoces A",
 	speakers_b_entity: "Entidad Altavoces B",
 	dimmer_entity: "Entidad Dimmer",
-	tone_bypass_entity: "Entidad Bypass Tonal"
+	tone_bypass_entity: "Entidad Bypass Tonal",
+	advanced_entities: "Entidades avanzadas"
 };
 var state$6 = {
 	on: "Encendido",
@@ -359,7 +363,8 @@ var editor$5 = {
 	speakers_a_entity: "Entità Diffusori A",
 	speakers_b_entity: "Entità Diffusori B",
 	dimmer_entity: "Entità Dimmer",
-	tone_bypass_entity: "Entità Bypass Tonale"
+	tone_bypass_entity: "Entità Bypass Tonale",
+	advanced_entities: "Entità avanzate"
 };
 var state$5 = {
 	on: "Acceso",
@@ -419,7 +424,8 @@ var editor$4 = {
 	speakers_a_entity: "Luidsprekers A entiteit",
 	speakers_b_entity: "Luidsprekers B entiteit",
 	dimmer_entity: "Dimmer entiteit",
-	tone_bypass_entity: "Toon Bypass entiteit"
+	tone_bypass_entity: "Toon Bypass entiteit",
+	advanced_entities: "Geavanceerde entiteiten"
 };
 var state$4 = {
 	on: "Aan",
@@ -479,7 +485,8 @@ var editor$3 = {
 	speakers_a_entity: "Encja głośników A",
 	speakers_b_entity: "Encja głośników B",
 	dimmer_entity: "Encja dimmera",
-	tone_bypass_entity: "Encja pomijania tonu"
+	tone_bypass_entity: "Encja pomijania tonu",
+	advanced_entities: "Zaawansowane encje"
 };
 var state$3 = {
 	on: "Włączony",
@@ -539,7 +546,8 @@ var editor$2 = {
 	speakers_a_entity: "Entidade Alto-falantes A",
 	speakers_b_entity: "Entidade Alto-falantes B",
 	dimmer_entity: "Entidade Dimmer",
-	tone_bypass_entity: "Entidade Bypass Tonal"
+	tone_bypass_entity: "Entidade Bypass Tonal",
+	advanced_entities: "Entidades avançadas"
 };
 var state$2 = {
 	on: "Ligado",
@@ -599,7 +607,8 @@ var editor$1 = {
 	speakers_a_entity: "音箱 A 实体",
 	speakers_b_entity: "音箱 B 实体",
 	dimmer_entity: "调光实体",
-	tone_bypass_entity: "音调直通实体"
+	tone_bypass_entity: "音调直通实体",
+	advanced_entities: "高级实体"
 };
 var state$1 = {
 	on: "开启",
@@ -659,7 +668,8 @@ var editor = {
 	speakers_a_entity: "Сущность динамиков A",
 	speakers_b_entity: "Сущность динамиков B",
 	dimmer_entity: "Сущность диммера",
-	tone_bypass_entity: "Сущность обхода тона"
+	tone_bypass_entity: "Сущность обхода тона",
+	advanced_entities: "Расширенные сущности"
 };
 var state = {
 	on: "Вкл",
@@ -747,7 +757,25 @@ let RotelCardEditor = class RotelCardEditor extends i {
         };
     }
     setConfig(config) {
-        this._config = config;
+        // Sync top-level entity fields into settings_entities for UI display
+        // (card reads top-level first, but editor only shows settings_entities)
+        const syncedConfig = { ...config };
+        if (config.bass_entity && !config.settings_entities?.bass) {
+            syncedConfig.settings_entities = { ...config.settings_entities, bass: config.bass_entity };
+        }
+        if (config.treble_entity && !config.settings_entities?.treble) {
+            syncedConfig.settings_entities = { ...config.settings_entities, treble: config.treble_entity };
+        }
+        if (config.tone_bypass_entity && !config.settings_entities?.tone_bypass) {
+            syncedConfig.settings_entities = { ...config.settings_entities, tone_bypass: config.tone_bypass_entity };
+        }
+        if (config.speaker_a_entity && !config.settings_entities?.speakers_a) {
+            syncedConfig.settings_entities = { ...config.settings_entities, speakers_a: config.speaker_a_entity };
+        }
+        if (config.speaker_b_entity && !config.settings_entities?.speakers_b) {
+            syncedConfig.settings_entities = { ...config.settings_entities, speakers_b: config.speaker_b_entity };
+        }
+        this._config = syncedConfig;
     }
     valueChanged(ev) {
         if (!this._config)
@@ -755,7 +783,24 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const value = ev.detail?.value;
         if (!value)
             return;
+        // Deep merge for settings_entities to preserve other nested fields
         const newConfig = { ...this._config, ...value };
+        if (value.settings_entities && this._config.settings_entities) {
+            newConfig.settings_entities = { ...this._config.settings_entities, ...value.settings_entities };
+        }
+        // Sync nested settings_entities back to top-level fields for backward compatibility
+        if (newConfig.settings_entities) {
+            if (newConfig.settings_entities.bass)
+                newConfig.bass_entity = newConfig.settings_entities.bass;
+            if (newConfig.settings_entities.treble)
+                newConfig.treble_entity = newConfig.settings_entities.treble;
+            if (newConfig.settings_entities.tone_bypass)
+                newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass;
+            if (newConfig.settings_entities.speakers_a)
+                newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a;
+            if (newConfig.settings_entities.speakers_b)
+                newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b;
+        }
         ne(this, "config-changed", { config: newConfig });
     }
     render() {
@@ -796,14 +841,22 @@ let RotelCardEditor = class RotelCardEditor extends i {
             },
             { name: "show_settings", selector: { boolean: {} } },
             { name: "hide_volume", selector: { boolean: {} } },
-            { name: "bass_entity", selector: { entity: { domain: "number" } } },
-            { name: "treble_entity", selector: { entity: { domain: "number" } } },
-            { name: "tone_bypass_entity", selector: { entity: { domain: "switch" } } },
-            { name: "speaker_a_entity", selector: { entity: { domain: "switch" } } },
-            { name: "speaker_b_entity", selector: { entity: { domain: "switch" } } },
         ];
         if (showSettings) {
-            schema.push({ name: "settings_entities.bass", selector: { entity: { domain: "number" } } }, { name: "settings_entities.treble", selector: { entity: { domain: "number" } } }, { name: "settings_entities.balance", selector: { entity: { domain: "number" } } }, { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } }, { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } }, { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } }, { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } });
+            schema.push({
+                type: "expandable",
+                name: "advanced_entities",
+                title: t("advanced_entities"),
+                schema: [
+                    { name: "settings_entities.bass", selector: { entity: { domain: "number" } } },
+                    { name: "settings_entities.treble", selector: { entity: { domain: "number" } } },
+                    { name: "settings_entities.balance", selector: { entity: { domain: "number" } } },
+                    { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } },
+                    { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } },
+                    { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } },
+                    { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } },
+                ],
+            });
         }
         return b `
       <ha-form

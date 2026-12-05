@@ -43,7 +43,8 @@
     "speakers_a_entity": "Entità Diffusori A",
     "speakers_b_entity": "Entità Diffusori B",
     "dimmer_entity": "Entità Dimmer",
-    "tone_bypass_entity": "Entità Bypass Tonale"
+    "tone_bypass_entity": "Entità Bypass Tonale",
+    "advanced_entities": "Entità avanzate"
   },
   "card": {
     "power_off": "Spegni",

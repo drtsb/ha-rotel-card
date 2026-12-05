@@ -43,7 +43,8 @@
     "speakers_a_entity": "Luidsprekers A entiteit",
     "speakers_b_entity": "Luidsprekers B entiteit",
     "dimmer_entity": "Dimmer entiteit",
-    "tone_bypass_entity": "Toon Bypass entiteit"
+    "tone_bypass_entity": "Toon Bypass entiteit",
+    "advanced_entities": "Geavanceerde entiteiten"
   },
   "card": {
     "power_off": "Uitschakelen",

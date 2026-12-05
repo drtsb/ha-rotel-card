@@ -32,14 +32,27 @@ interface RotelCardConfig {
   };
 }
 
-interface FormSchema {
+interface FormSchemaLeaf {
   name: string;
   selector:
     | { entity: { domain: string } }
     | { text: {} }
     | { boolean: {} }
     | { select: { options: { value: string; label: string }[]; mode: string } };
+  type?: never;
+  title?: never;
+  schema?: never;
 }
+
+interface FormSchemaExpandable {
+  name: string;
+  type: "expandable";
+  title: string;
+  schema: FormSchema[];
+  selector?: never;
+}
+
+type FormSchema = FormSchemaLeaf | FormSchemaExpandable;
 
 @customElement("rotel-card-editor")
 export class RotelCardEditor extends LitElement {
@@ -47,14 +60,47 @@ export class RotelCardEditor extends LitElement {
   @state() private _config?: RotelCardConfig;
 
   public setConfig(config: RotelCardConfig): void {
-    this._config = config;
+    // Sync top-level entity fields into settings_entities for UI display
+    // (card reads top-level first, but editor only shows settings_entities)
+    const syncedConfig = { ...config };
+    if (config.bass_entity && !config.settings_entities?.bass) {
+      syncedConfig.settings_entities = { ...config.settings_entities, bass: config.bass_entity };
+    }
+    if (config.treble_entity && !config.settings_entities?.treble) {
+      syncedConfig.settings_entities = { ...config.settings_entities, treble: config.treble_entity };
+    }
+    if (config.tone_bypass_entity && !config.settings_entities?.tone_bypass) {
+      syncedConfig.settings_entities = { ...config.settings_entities, tone_bypass: config.tone_bypass_entity };
+    }
+    if (config.speaker_a_entity && !config.settings_entities?.speakers_a) {
+      syncedConfig.settings_entities = { ...config.settings_entities, speakers_a: config.speaker_a_entity };
+    }
+    if (config.speaker_b_entity && !config.settings_entities?.speakers_b) {
+      syncedConfig.settings_entities = { ...config.settings_entities, speakers_b: config.speaker_b_entity };
+    }
+    this._config = syncedConfig;
   }
 
   public valueChanged(ev: CustomEvent): void {
     if (!this._config) return;
     const value = (ev.detail as { value?: Record<string, unknown> } | undefined)?.value;
     if (!value) return;
-    const newConfig = { ...this._config, ...value };
+
+    // Deep merge for settings_entities to preserve other nested fields
+    const newConfig = { ...this._config, ...value } as RotelCardConfig;
+    if (value.settings_entities && this._config.settings_entities) {
+      newConfig.settings_entities = { ...this._config.settings_entities, ...(value.settings_entities as Record<string, string>) };
+    }
+
+    // Sync nested settings_entities back to top-level fields for backward compatibility
+    if (newConfig.settings_entities) {
+      if (newConfig.settings_entities.bass) newConfig.bass_entity = newConfig.settings_entities.bass;
+      if (newConfig.settings_entities.treble) newConfig.treble_entity = newConfig.settings_entities.treble;
+      if (newConfig.settings_entities.tone_bypass) newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass;
+      if (newConfig.settings_entities.speakers_a) newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a;
+      if (newConfig.settings_entities.speakers_b) newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b;
+    }
+
     fireEvent(this, "config-changed", { config: newConfig });
   }
 
@@ -118,22 +164,24 @@ export class RotelCardEditor extends LitElement {
       },
       { name: "show_settings", selector: { boolean: {} } },
       { name: "hide_volume", selector: { boolean: {} } },
-      { name: "bass_entity", selector: { entity: { domain: "number" } } },
-      { name: "treble_entity", selector: { entity: { domain: "number" } } },
-      { name: "tone_bypass_entity", selector: { entity: { domain: "switch" } } },
-      { name: "speaker_a_entity", selector: { entity: { domain: "switch" } } },
-      { name: "speaker_b_entity", selector: { entity: { domain: "switch" } } },
     ];
 
     if (showSettings) {
       schema.push(
-        { name: "settings_entities.bass", selector: { entity: { domain: "number" } } },
-        { name: "settings_entities.treble", selector: { entity: { domain: "number" } } },
-        { name: "settings_entities.balance", selector: { entity: { domain: "number" } } },
-        { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } },
-        { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } },
-        { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } },
-        { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } },
+        {
+          type: "expandable",
+          name: "advanced_entities",
+          title: t("advanced_entities"),
+          schema: [
+            { name: "settings_entities.bass", selector: { entity: { domain: "number" } } },
+            { name: "settings_entities.treble", selector: { entity: { domain: "number" } } },
+            { name: "settings_entities.balance", selector: { entity: { domain: "number" } } },
+            { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } },
+            { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } },
+            { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } },
+            { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } },
+          ],
+        },
       );
     }
 

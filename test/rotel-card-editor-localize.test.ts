@@ -51,6 +51,13 @@ describe("rotel-card-editor localization", () => {
     expect(editor.computeLabel({ name: "settings_entities.tone_bypass" })).toBe("Сущность обхода тона");
   });
 
+  it("computeLabel returns localized label for advanced_entities section in Russian", async () => {
+    const hass = createMockHass("ru");
+    const editor = await createEditor({ show_settings: true }, hass);
+
+    expect(editor.computeLabel({ name: "advanced_entities" })).toBe("Расширенные сущности");
+  });
+
   it("computeLabel returns localized labels for main fields in German", async () => {
     const hass = createMockHass("de");
     const editor = await createEditor({}, hass);
@@ -62,12 +69,20 @@ describe("rotel-card-editor localization", () => {
     expect(editor.computeLabel({ name: "hide_volume" })).toBe("Lautstärkeregelung ausblenden");
   });
 
+  it("computeLabel returns localized label for advanced_entities section in German", async () => {
+    const hass = createMockHass("de");
+    const editor = await createEditor({ show_settings: true }, hass);
+
+    expect(editor.computeLabel({ name: "advanced_entities" })).toBe("Erweiterte Entitäten");
+  });
+
   it("computeLabel falls back to English for unknown language", async () => {
     const hass = createMockHass("ja");
     const editor = await createEditor({}, hass);
 
     expect(editor.computeLabel({ name: "entity" })).toBe("Entity");
     expect(editor.computeLabel({ name: "model" })).toBe("Model");
+    expect(editor.computeLabel({ name: "advanced_entities" })).toBe("Advanced entities");
   });
 
   it("theme selector options are localized in Russian via localize function", async () => {

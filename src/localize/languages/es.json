@@ -43,7 +43,8 @@
     "speakers_a_entity": "Entidad Altavoces A",
     "speakers_b_entity": "Entidad Altavoces B",
     "dimmer_entity": "Entidad Dimmer",
-    "tone_bypass_entity": "Entidad Bypass Tonal"
+    "tone_bypass_entity": "Entidad Bypass Tonal",
+    "advanced_entities": "Entidades avanzadas"
   },
   "card": {
     "power_off": "Apagar",
