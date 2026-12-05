@@ -1138,11 +1138,7 @@ export class RotelAmplifierCard extends LitElement {
         </div>
       `;
     }
-    if (on) {
-      return html`<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
-    }
-    /* v8 ignore next — unreachable: on===false returns above, on===true returns READY above */
-    return html`<div class="vfd-line2"></div>`;
+    return html`<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
   }
 
   private _renderNumberSetting(
@@ -1153,9 +1149,9 @@ export class RotelAmplifierCard extends LitElement {
     if (!stateObj || !entityId) return html``;
     const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
     const value = Number(stateObj.state);
-    const min = Number(stateObj.attributes.min) ?? -10;
-    const max = Number(stateObj.attributes.max) ?? 10;
-    const step = Number(stateObj.attributes.step) ?? 1;
+    const min = Number(stateObj.attributes.min ?? -10);
+    const max = Number(stateObj.attributes.max ?? 10);
+    const step = Number(stateObj.attributes.step ?? 1);
     const unavailLabel = localize(this.hass, "card", "unavailable");
 
     return html`

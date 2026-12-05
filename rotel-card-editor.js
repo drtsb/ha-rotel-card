@@ -721,7 +721,7 @@ function getLanguage(hass) {
 }
 function localize(hass, namespace, key, params) {
     const lang = getLanguage(hass);
-    const dict = languages[lang] ?? languages[FALLBACK_LANG];
+    const dict = languages[lang];
     const ns = dict[namespace];
     if (!ns)
         return key;
@@ -819,7 +819,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
             { value: "slider", label: t("volume_control_slider") },
         ];
         const schema = [
-            { name: "entity", selector: { entity: { domain: "media_player" } } },
+            { name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } },
             { name: "model", selector: { text: {} } },
             {
                 name: "theme",
