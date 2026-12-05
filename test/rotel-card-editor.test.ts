@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fixture, html, oneEvent } from "@open-wc/testing/pure";
 import { RotelCardEditor } from "../src/rotel-card-editor";
 import { RotelAmplifierCard } from "../src/rotel-amplifier-card";
+import { discoverRelatedEntities } from "../src/related-entities";
 
 interface RotelCardConfig {
   type: string;
@@ -479,36 +480,90 @@ describe("rotel-card-editor", () => {
     expect(newConfig.bass_entity).toBe("number.rotel_bass");
   });
 
-  it("does not add untouched child fields to _clearedFields on unrelated edit", async () => {
-    const editor = await createEditor({ ...CONFIG, entity: "media_player.old" }, {
+  it("clearing settings_entities.bass clears top-level bass_entity", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      entity: "media_player.old",
+      bass_entity: "number.rotel_bass",
+      settings_entities: { bass: "number.rotel_bass" },
+    }, {
       "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
       "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
     });
     editor.valueChanged({ detail: { value: { entity: "media_player.rotel" } } } as CustomEvent);
     await editor.updateComplete;
 
-    editor.valueChanged({ detail: { value: { theme: "silver" } } } as CustomEvent);
-    await editor.updateComplete;
-
-    expect((editor as any)._clearedFields.has("bass_entity")).toBe(false);
+    const promise = oneEvent(editor, "config-changed");
+    editor.valueChanged({ detail: { value: { settings_entities: { bass: "" } } } } as CustomEvent);
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+    expect(newConfig.bass_entity).toBeUndefined();
+    expect(newConfig.settings_entities?.bass).toBe("");
   });
 
-  it("keeps manually cleared child field out of autofill on unrelated edit", async () => {
-    const editor = await createEditor({ ...CONFIG, entity: "media_player.old" }, {
+  it("does not re-autofill cleared settings_entities.bass on unrelated edit", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      entity: "media_player.old",
+    }, {
       "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
       "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
     });
     editor.valueChanged({ detail: { value: { entity: "media_player.rotel" } } } as CustomEvent);
     await editor.updateComplete;
 
-    editor.valueChanged({ detail: { value: { bass_entity: "" } } } as CustomEvent);
+    const clearPromise = oneEvent(editor, "config-changed");
+    editor.valueChanged({ detail: { value: { settings_entities: { bass: "" } } } } as CustomEvent);
+    const { detail: clearDetail } = await clearPromise;
+    editor.setConfig(clearDetail.config as never);
     await editor.updateComplete;
-    expect((editor as any)._clearedFields.has("bass_entity")).toBe(true);
 
+    const themePromise = oneEvent(editor, "config-changed");
     editor.valueChanged({ detail: { value: { theme: "silver" } } } as CustomEvent);
+    const { detail: themeDetail } = await themePromise;
+    editor.setConfig(themeDetail.config as never);
     await editor.updateComplete;
 
-    expect((editor as any)._clearedFields.has("bass_entity")).toBe(true);
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const data = (form as any).data;
+    expect(data.settings_entities.bass).toBe("");
+  });
+});
+
+describe("discoverRelatedEntities", () => {
+  it("matches speaker_a_entity via speakers_a keyword in translation_key", () => {
+    const hass = {
+      entities: {
+        "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+        "switch.rotel_speakers_a": { entity_id: "switch.rotel_speakers_a", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "speakers_a" },
+        "switch.rotel_speakers_b": { entity_id: "switch.rotel_speakers_b", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "speakers_b" },
+      },
+    };
+    const result = discoverRelatedEntities(hass, "media_player.rotel");
+    expect(result.speaker_a_entity).toBe("switch.rotel_speakers_a");
+    expect(result.speaker_b_entity).toBe("switch.rotel_speakers_b");
+  });
+
+  it("matches bass_entity via original_name when translation_key is absent", () => {
+    const hass = {
+      entities: {
+        "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+        "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", original_name: "Rotel Bass" },
+      },
+    };
+    const result = discoverRelatedEntities(hass, "media_player.rotel");
+    expect(result.bass_entity).toBe("number.rotel_bass");
+  });
+
+  it("matches speaker_a_entity via original_name containing speakers_a", () => {
+    const hass = {
+      entities: {
+        "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+        "switch.rotel_spk": { entity_id: "switch.rotel_spk", platform: INTEGRATION_DOMAIN, device_id: "dev1", original_name: "Rotel speakers_a" },
+      },
+    };
+    const result = discoverRelatedEntities(hass, "media_player.rotel");
+    expect(result.speaker_a_entity).toBe("switch.rotel_spk");
   });
 });
 

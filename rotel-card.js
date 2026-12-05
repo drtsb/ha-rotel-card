@@ -815,7 +815,6 @@ const INTEGRATION_DOMAIN = "rotel_control";
 let RotelCardEditor = class RotelCardEditor extends i {
     constructor() {
         super(...arguments);
-        this._clearedFields = new Set();
         this.computeLabel = (schema) => {
             if (!this.hass)
                 return schema.name;
@@ -870,18 +869,6 @@ let RotelCardEditor = class RotelCardEditor extends i {
         }
         // Auto-fill related entities when main entity changes
         const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
-        if (entityChanged)
-            this._clearedFields.clear();
-        // track manually cleared child fields (only keys present in this update)
-        const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"];
-        for (const k of childKeys) {
-            if (!(k in value))
-                continue;
-            if (value[k] === undefined || value[k] === null || value[k] === "")
-                this._clearedFields.add(k);
-            else
-                this._clearedFields.delete(k);
-        }
         if (entityChanged) {
             const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
             Object.assign(newConfig, discovered);
@@ -905,16 +892,16 @@ let RotelCardEditor = class RotelCardEditor extends i {
         }
         // Sync nested settings_entities back to top-level fields for backward compatibility
         if (newConfig.settings_entities) {
-            if (newConfig.settings_entities.bass)
-                newConfig.bass_entity = newConfig.settings_entities.bass;
-            if (newConfig.settings_entities.treble)
-                newConfig.treble_entity = newConfig.settings_entities.treble;
-            if (newConfig.settings_entities.tone_bypass)
-                newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass;
-            if (newConfig.settings_entities.speakers_a)
-                newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a;
-            if (newConfig.settings_entities.speakers_b)
-                newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b;
+            if (newConfig.settings_entities.bass !== undefined)
+                newConfig.bass_entity = newConfig.settings_entities.bass || undefined;
+            if (newConfig.settings_entities.treble !== undefined)
+                newConfig.treble_entity = newConfig.settings_entities.treble || undefined;
+            if (newConfig.settings_entities.tone_bypass !== undefined)
+                newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass || undefined;
+            if (newConfig.settings_entities.speakers_a !== undefined)
+                newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a || undefined;
+            if (newConfig.settings_entities.speakers_b !== undefined)
+                newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b || undefined;
         }
         ne(this, "config-changed", { config: newConfig });
     }
@@ -1023,13 +1010,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
         // are undefined in a freshly-added card still show their real default value
         // in selects/toggles instead of appearing empty.
         const entity = this._config?.entity;
-        let discovered = {};
-        if (entity) {
-            if (!this._discoveredCache || this._discoveredCache.entity !== entity || this._discoveredCache.hass !== this.hass) {
-                this._discoveredCache = { entity, hass: this.hass, result: discoverRelatedEntities(this.hass, entity) };
-            }
-            discovered = this._discoveredCache.result;
-        }
+        const discovered = entity ? discoverRelatedEntities(this.hass, entity) : {};
         const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"];
         const data = {
             ...this._config,
@@ -1039,7 +1020,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
             hide_volume: this._config.hide_volume ?? false,
         };
         for (const key of childKeys) {
-            if (this._config[key] === undefined && !this._clearedFields.has(key) && discovered[key]) {
+            if (this._config[key] === undefined && discovered[key]) {
                 data[key] = discovered[key];
             }
         }
@@ -1050,7 +1031,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
         };
         const se = { ...(this._config.settings_entities ?? {}) };
         for (const [topKey, nestedKey] of Object.entries(mapping)) {
-            if (se[nestedKey] === undefined && !this._clearedFields.has(`settings_entities.${nestedKey}`) && discovered[topKey]) {
+            if (se[nestedKey] === undefined && discovered[topKey]) {
                 se[nestedKey] = discovered[topKey];
             }
         }
