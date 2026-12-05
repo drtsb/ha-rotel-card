@@ -1112,6 +1112,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const candidates = {
             bass_entity: `number.${prefix}_bass`,
             treble_entity: `number.${prefix}_treble`,
+            balance_entity: `number.${prefix}_balance`,
             tone_bypass_entity: `switch.${prefix}_tone_bypass`,
             speaker_a_entity: `switch.${prefix}_speaker_a`,
             speaker_b_entity: `switch.${prefix}_speaker_b`,
@@ -1333,11 +1334,12 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
     }
     /** Debounced number.set_value for bass/treble with 150-200ms delay. */
     _handleToneChange(entityId, value) {
+        const clamped = Math.max(TONE_MIN, Math.min(TONE_MAX, Math.round(value)));
         const existing = this._toneDebounceTimers.get(entityId);
         if (existing)
             clearTimeout(existing);
         const timer = setTimeout(() => {
-            this._callSettingsService("number", "set_value", entityId, { value });
+            this._callSettingsService("number", "set_value", entityId, { value: clamped });
             this._toneDebounceTimers.delete(entityId);
         }, TONE_DEBOUNCE_MS);
         this._toneDebounceTimers.set(entityId, timer);
@@ -1660,7 +1662,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             <div class="tone-knob-label">${label}</div>
             <div class="tone-knob-value">${unavailable ? unavailLabel : displayValue}</div>
         </div>
-        ${entityId === trebleEntity && toneBypassState && toneBypassEntity
+        ${toneBypassState && toneBypassEntity && (entityId === trebleEntity || !trebleEntity)
             ? this._renderToneBypassButton(toneBypassState, toneBypassEntity, on)
             : A}
       </div>

@@ -822,6 +822,26 @@ describe("rotel-amplifier-card statement coverage completion", () => {
     expect(result.dimmer_entity).toBeUndefined();
   });
 
+  it("_autoDiscoverEntities skips non-object registry entries (object-guard continue)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    const states: Record<string, unknown> = {
+      [ENTITY]: { entity_id: ENTITY, state: "on", attributes: {} },
+      [BASS_ENTITY]: { entity_id: BASS_ENTITY, state: "0", attributes: { min: -10, max: 10, step: 1 } },
+    };
+    // ENTITY carries a device_id so the device-id branch runs; BASS_ENTITY's registry
+    // value is a string (not an object), so the object guard takes the `continue`.
+    const entities: Record<string, unknown> = {
+      [ENTITY]: { entity_id: ENTITY, device_id: "dev1" },
+      [BASS_ENTITY]: "not-an-object",
+    };
+    // @ts-ignore
+    card.hass = { states, entities, callService: vi.fn() } as unknown as HomeAssistant;
+    // @ts-ignore
+    const result = card._autoDiscoverEntities();
+    expect(result).toEqual({});
+  });
+
   it("_autoDiscoverEntities falls back to prefix search when hass.entities is missing", () => {
     const card = new RotelAmplifierCard() as RotelAmplifierCard;
     card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
