@@ -6,6 +6,7 @@ import {
 
 import "./rotel-card-editor";
 import { localize, getLanguage, type SupportedLanguage } from "./localize/localize";
+import { discoverRelatedEntities } from "./related-entities";
 
 type ThemePreset = "silver" | "black" | "champagne" | "minimal";
 type VolumeControl = "slider" | "knob";
@@ -195,7 +196,12 @@ export class RotelAmplifierCard extends LitElement {
       }
     }
 
-    return { entity, show_name: true, show_volume: true, show_inputs: true };
+    const result: any = { entity, show_name: true, show_volume: true, show_inputs: true };
+    if (entity && hass) {
+      const discovered = discoverRelatedEntities(hass, entity);
+      Object.assign(result, discovered);
+    }
+    return result;
   }
 
   protected shouldUpdate(changed: PropertyValues): boolean {
@@ -274,61 +280,7 @@ export class RotelAmplifierCard extends LitElement {
    *     this.hass.entities is unavailable (old HA versions / simplified mocks).
    */
   private _autoDiscoverEntities(): AutoDiscoveredEntities {
-    const mainEntity = this._config?.entity;
-    if (!mainEntity || !this.hass) return {};
-
-    // --- 2. Device-id based discovery via the entity registry (hass.entities) ---
-    const entities = (this.hass as unknown as { entities?: Record<string, unknown> }).entities;
-    if (entities) {
-      const mainEntry = entities[mainEntity];
-      const deviceId =
-        mainEntry && typeof mainEntry === "object"
-          ? (mainEntry as { device_id?: unknown }).device_id
-          : undefined;
-      if (deviceId) {
-        const found: Partial<AutoDiscoveredEntities> = {};
-        for (const [entityId, entry] of Object.entries(entities)) {
-          if (!entry || typeof entry !== "object") continue;
-          const regEntry = entry as { device_id?: unknown; translation_key?: string };
-          if (regEntry.device_id !== deviceId) continue;
-          const domain = String(entityId).split(".")[0];
-          if (domain !== "number" && domain !== "switch") continue;
-          const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
-          for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
-            const key = rawKey as keyof AutoDiscoveredEntities;
-            if (found[key]) continue;
-            if (keywords.some((kw) => text.includes(kw))) {
-              found[key] = entityId;
-              break;
-            }
-          }
-        }
-        return found as AutoDiscoveredEntities;
-      }
-    }
-
-    // --- 3. Fallback: prefix-based search in hass.states ---
-    if (!this.hass?.states) return {};
-
-    const prefix = mainEntity.replace(/^media_player\./, "");
-    const candidates: Record<string, string> = {
-      bass_entity: `number.${prefix}_bass`,
-      treble_entity: `number.${prefix}_treble`,
-      balance_entity: `number.${prefix}_balance`,
-      tone_bypass_entity: `switch.${prefix}_tone_bypass`,
-      speaker_a_entity: `switch.${prefix}_speaker_a`,
-      speaker_b_entity: `switch.${prefix}_speaker_b`,
-    };
-
-    const found: Record<string, string> = {};
-    for (const [key, entityId] of Object.entries(candidates)) {
-      const state = this.hass.states[entityId];
-      if (state && state.state !== "unavailable" && state.state !== "unknown") {
-        found[key] = entityId;
-      }
-    }
-
-    return found as AutoDiscoveredEntities;
+    return discoverRelatedEntities(this.hass, this._config?.entity ?? "");
   }
 
   private _call(service: string, data: Record<string, unknown> = {}) {

@@ -2,6 +2,7 @@ import { LitElement, html, css } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { fireEvent } from "custom-card-helpers";
 import { localize } from "./localize/localize";
+import { discoverRelatedEntities } from "./related-entities";
 
 const INTEGRATION_DOMAIN = "rotel_control";
 
@@ -22,6 +23,8 @@ interface RotelCardConfig {
   tone_bypass_entity?: string;
   speaker_a_entity?: string;
   speaker_b_entity?: string;
+  balance_entity?: string;
+  dimmer_entity?: string;
   /** Legacy grouped settings entities (still supported for backwards compatibility). */
   settings_entities?: {
     bass?: string;
@@ -104,6 +107,23 @@ export class RotelCardEditor extends LitElement {
       newConfig.settings_entities = { ...this._config.settings_entities, ...(value.settings_entities as Record<string, string>) };
     }
 
+    // Auto-fill related entities when main entity changes
+    const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
+    if (entityChanged) {
+      const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
+      Object.assign(newConfig, discovered);
+      // sync to settings_entities
+      const synced: Record<string, string> = { ...(newConfig.settings_entities ?? {}) };
+      if (discovered.bass_entity) synced.bass = discovered.bass_entity;
+      if (discovered.treble_entity) synced.treble = discovered.treble_entity;
+      if (discovered.balance_entity) synced.balance = discovered.balance_entity;
+      if (discovered.dimmer_entity) synced.dimmer = discovered.dimmer_entity;
+      if (discovered.tone_bypass_entity) synced.tone_bypass = discovered.tone_bypass_entity;
+      if (discovered.speaker_a_entity) synced.speakers_a = discovered.speaker_a_entity;
+      if (discovered.speaker_b_entity) synced.speakers_b = discovered.speaker_b_entity;
+      newConfig.settings_entities = synced;
+    }
+
     // Sync nested settings_entities back to top-level fields for backward compatibility
     if (newConfig.settings_entities) {
       if (newConfig.settings_entities.bass) newConfig.bass_entity = newConfig.settings_entities.bass;
@@ -134,6 +154,32 @@ export class RotelCardEditor extends LitElement {
     const translation = t(helperKey);
     return translation !== helperKey ? translation : undefined;
   };
+
+  private _detectPlatform(): string | undefined {
+    const entities = (this.hass as { entities?: EditorHassEntities } | undefined)?.entities;
+    const main = this._config?.entity;
+    if (entities && main && entities[main]?.platform) return entities[main].platform;
+    if (entities) {
+      const found = Object.values(entities).find((e) => e?.entity_id?.startsWith("media_player.") && e?.platform === INTEGRATION_DOMAIN);
+      if (found?.platform) return found.platform;
+    }
+    return undefined;
+  }
+
+  private _hasDomainForPlatform(domain: string, platform: string | undefined): boolean {
+    const entities = (this.hass as { entities?: EditorHassEntities } | undefined)?.entities;
+    if (!entities || !platform) return false;
+    const prefix = domain === "number" ? "number." : domain === "switch" ? "switch." : domain === "select" ? "select." : null;
+    if (!prefix) return false;
+    return Object.values(entities).some((e) => e?.platform === platform && (e?.entity_id ?? "").startsWith(prefix));
+  }
+
+  private _childEntitySelector(domain: string, platform: string | undefined): FormSchemaLeaf["selector"] {
+    if (platform && this._hasDomainForPlatform(domain, platform)) {
+      return { entity: { domain, integration: platform } };
+    }
+    return { entity: { domain } };
+  }
 
   private _getEntitySelector(): FormSchemaLeaf["selector"] {
     const entities = (this.hass as { entities?: EditorHassEntities } | undefined)?.entities;
@@ -197,6 +243,11 @@ export class RotelCardEditor extends LitElement {
       { name: "hide_volume", selector: { boolean: {} } },
     ];
 
+    const detectedPlatform = this._detectPlatform();
+    const numberSelector = this._childEntitySelector("number", detectedPlatform);
+    const switchSelector = this._childEntitySelector("switch", detectedPlatform);
+    const selectSelector = this._childEntitySelector("select", detectedPlatform);
+
     if (showSettings) {
       schema.push(
         {
@@ -204,13 +255,13 @@ export class RotelCardEditor extends LitElement {
           name: "advanced_entities",
           title: t("advanced_entities"),
           schema: [
-            { name: "settings_entities.bass", selector: { entity: { domain: "number" } } },
-            { name: "settings_entities.treble", selector: { entity: { domain: "number" } } },
-            { name: "settings_entities.balance", selector: { entity: { domain: "number" } } },
-            { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } },
-            { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } },
-            { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } },
-            { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } },
+            { name: "settings_entities.bass", selector: numberSelector },
+            { name: "settings_entities.treble", selector: numberSelector },
+            { name: "settings_entities.balance", selector: numberSelector },
+            { name: "settings_entities.speakers_a", selector: switchSelector },
+            { name: "settings_entities.speakers_b", selector: switchSelector },
+            { name: "settings_entities.dimmer", selector: selectSelector },
+            { name: "settings_entities.tone_bypass", selector: switchSelector },
           ],
         },
       );
