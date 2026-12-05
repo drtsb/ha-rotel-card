@@ -733,6 +733,70 @@ function localize(hass, namespace, key, params) {
     return translation;
 }
 
+const AUTO_DISCOVER_KEYWORDS = {
+    bass_entity: ["bass"],
+    treble_entity: ["treble"],
+    balance_entity: ["balance"],
+    dimmer_entity: ["dimmer"],
+    tone_bypass_entity: ["bypass", "tone_bypass"],
+    speaker_a_entity: ["speaker_a"],
+    speaker_b_entity: ["speaker_b"],
+};
+function discoverRelatedEntities(hass, mainEntityId) {
+    if (!mainEntityId || !hass)
+        return {};
+    const entities = hass.entities;
+    if (entities) {
+        const mainEntry = entities[mainEntityId];
+        const deviceId = mainEntry && typeof mainEntry === "object"
+            ? mainEntry.device_id
+            : undefined;
+        if (deviceId) {
+            const found = {};
+            for (const [entityId, entry] of Object.entries(entities)) {
+                if (!entry || typeof entry !== "object")
+                    continue;
+                const regEntry = entry;
+                if (regEntry.device_id !== deviceId)
+                    continue;
+                const domain = String(entityId).split(".")[0];
+                if (domain !== "number" && domain !== "switch")
+                    continue;
+                const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
+                for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
+                    const key = rawKey;
+                    if (found[key])
+                        continue;
+                    if (keywords.some((kw) => text.includes(kw))) {
+                        found[key] = entityId;
+                        break;
+                    }
+                }
+            }
+            return found;
+        }
+    }
+    if (!hass?.states)
+        return {};
+    const prefix = mainEntityId.replace(/^media_player\./, "");
+    const candidates = {
+        bass_entity: `number.${prefix}_bass`,
+        treble_entity: `number.${prefix}_treble`,
+        balance_entity: `number.${prefix}_balance`,
+        tone_bypass_entity: `switch.${prefix}_tone_bypass`,
+        speaker_a_entity: `switch.${prefix}_speaker_a`,
+        speaker_b_entity: `switch.${prefix}_speaker_b`,
+    };
+    const found = {};
+    for (const [key, entityId] of Object.entries(candidates)) {
+        const state = hass.states[entityId];
+        if (state && state.state !== "unavailable" && state.state !== "unknown") {
+            found[key] = entityId;
+        }
+    }
+    return found;
+}
+
 const INTEGRATION_DOMAIN = "rotel_control";
 let RotelCardEditor = class RotelCardEditor extends i {
     constructor() {
@@ -789,6 +853,36 @@ let RotelCardEditor = class RotelCardEditor extends i {
         if (value.settings_entities && this._config.settings_entities) {
             newConfig.settings_entities = { ...this._config.settings_entities, ...value.settings_entities };
         }
+        // Auto-fill related entities when main entity changes
+        const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
+        if (entityChanged) {
+            const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
+            if (discovered.bass_entity)
+                newConfig.bass_entity = discovered.bass_entity;
+            if (discovered.treble_entity)
+                newConfig.treble_entity = discovered.treble_entity;
+            if (discovered.balance_entity)
+                newConfig.balance_entity = discovered.balance_entity;
+            if (discovered.dimmer_entity)
+                newConfig.dimmer_entity = discovered.dimmer_entity;
+            if (discovered.tone_bypass_entity)
+                newConfig.tone_bypass_entity = discovered.tone_bypass_entity;
+            if (discovered.speaker_a_entity)
+                newConfig.speaker_a_entity = discovered.speaker_a_entity;
+            if (discovered.speaker_b_entity)
+                newConfig.speaker_b_entity = discovered.speaker_b_entity;
+            // sync to settings_entities
+            newConfig.settings_entities = {
+                ...newConfig.settings_entities,
+                ...(discovered.bass_entity ? { bass: discovered.bass_entity } : {}),
+                ...(discovered.treble_entity ? { treble: discovered.treble_entity } : {}),
+                ...(discovered.balance_entity ? { balance: discovered.balance_entity } : {}),
+                ...(discovered.dimmer_entity ? { dimmer: discovered.dimmer_entity } : {}),
+                ...(discovered.tone_bypass_entity ? { tone_bypass: discovered.tone_bypass_entity } : {}),
+                ...(discovered.speaker_a_entity ? { speakers_a: discovered.speaker_a_entity } : {}),
+                ...(discovered.speaker_b_entity ? { speakers_b: discovered.speaker_b_entity } : {}),
+            };
+        }
         // Sync nested settings_entities back to top-level fields for backward compatibility
         if (newConfig.settings_entities) {
             if (newConfig.settings_entities.bass)
@@ -803,6 +897,30 @@ let RotelCardEditor = class RotelCardEditor extends i {
                 newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b;
         }
         ne(this, "config-changed", { config: newConfig });
+    }
+    _detectPlatform() {
+        const entities = this.hass?.entities;
+        const main = this._config?.entity;
+        if (entities && main && entities[main]?.platform)
+            return entities[main].platform;
+        if (entities) {
+            const found = Object.values(entities).find((e) => e?.entity_id?.startsWith("media_player.") && e?.platform === INTEGRATION_DOMAIN);
+            if (found?.platform)
+                return found.platform;
+        }
+        return undefined;
+    }
+    _hasDomainForPlatform(domain, platform) {
+        const entities = this.hass?.entities;
+        if (!entities || !platform)
+            return false;
+        return Object.values(entities).some((e) => e?.platform === platform && (domain === "number" ? e?.entity_id?.startsWith("number.") : domain === "switch" ? e?.entity_id?.startsWith("switch.") : domain === "select" ? e?.entity_id?.startsWith("select.") : false));
+    }
+    _childEntitySelector(domain, platform) {
+        if (platform && this._hasDomainForPlatform(domain, platform)) {
+            return { entity: { domain, integration: platform } };
+        }
+        return { entity: { domain } };
     }
     _getEntitySelector() {
         const entities = this.hass?.entities;
@@ -858,19 +976,23 @@ let RotelCardEditor = class RotelCardEditor extends i {
             { name: "show_settings", selector: { boolean: {} } },
             { name: "hide_volume", selector: { boolean: {} } },
         ];
+        const detectedPlatform = this._detectPlatform();
+        const numberSelector = this._childEntitySelector("number", detectedPlatform);
+        const switchSelector = this._childEntitySelector("switch", detectedPlatform);
+        const selectSelector = this._childEntitySelector("select", detectedPlatform);
         if (showSettings) {
             schema.push({
                 type: "expandable",
                 name: "advanced_entities",
                 title: t("advanced_entities"),
                 schema: [
-                    { name: "settings_entities.bass", selector: { entity: { domain: "number" } } },
-                    { name: "settings_entities.treble", selector: { entity: { domain: "number" } } },
-                    { name: "settings_entities.balance", selector: { entity: { domain: "number" } } },
-                    { name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } },
-                    { name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } },
-                    { name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } },
-                    { name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } },
+                    { name: "settings_entities.bass", selector: numberSelector },
+                    { name: "settings_entities.treble", selector: numberSelector },
+                    { name: "settings_entities.balance", selector: numberSelector },
+                    { name: "settings_entities.speakers_a", selector: switchSelector },
+                    { name: "settings_entities.speakers_b", selector: switchSelector },
+                    { name: "settings_entities.dimmer", selector: selectSelector },
+                    { name: "settings_entities.tone_bypass", selector: switchSelector },
                 ],
             });
         }
