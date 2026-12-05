@@ -289,6 +289,65 @@ describe("rotel-card-editor", () => {
     const result = (editor as any).render();
     expect(result).toBeDefined();
   });
+
+  it("setConfig syncs top-level entity fields into settings_entities when not already set", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    editor.setConfig({
+      ...CONFIG,
+      bass_entity: "number.bass",
+      treble_entity: "number.treble",
+      tone_bypass_entity: "switch.tone_bypass",
+      speaker_a_entity: "switch.spk_a",
+      speaker_b_entity: "switch.spk_b",
+    } as never);
+    const cfg = (editor as any)._config as RotelCardConfig;
+    expect(cfg.settings_entities).toMatchObject({
+      bass: "number.bass",
+      treble: "number.treble",
+      tone_bypass: "switch.tone_bypass",
+      speakers_a: "switch.spk_a",
+      speakers_b: "switch.spk_b",
+    });
+  });
+
+  it("setConfig does not overwrite an existing settings_entities entry", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    editor.setConfig({
+      ...CONFIG,
+      bass_entity: "number.bass",
+      settings_entities: { bass: "number.existing" },
+    } as never);
+    const cfg = (editor as any)._config as RotelCardConfig;
+    expect(cfg.settings_entities?.bass).toBe("number.existing");
+  });
+
+  it("valueChanged syncs settings_entities tone_bypass and speakers back to top-level fields", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      settings_entities: {
+        tone_bypass: "switch.tone_bypass",
+        speakers_a: "switch.spk_a",
+        speakers_b: "switch.spk_b",
+      },
+    });
+    const promise = oneEvent(editor, "config-changed");
+    editor.valueChanged({
+      detail: {
+        value: {
+          settings_entities: {
+            tone_bypass: "switch.tone_bypass",
+            speakers_a: "switch.spk_a",
+            speakers_b: "switch.spk_b",
+          },
+        },
+      },
+    } as CustomEvent);
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+    expect(newConfig.tone_bypass_entity).toBe("switch.tone_bypass");
+    expect(newConfig.speaker_a_entity).toBe("switch.spk_a");
+    expect(newConfig.speaker_b_entity).toBe("switch.spk_b");
+  });
 });
 
 describe("rotel-amplifier-card getConfigElement", () => {

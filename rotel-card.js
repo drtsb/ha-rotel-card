@@ -763,20 +763,20 @@ let RotelCardEditor = class RotelCardEditor extends i {
         // Sync top-level entity fields into settings_entities for UI display
         // (card reads top-level first, but editor only shows settings_entities)
         const syncedConfig = { ...config };
-        if (config.bass_entity && !config.settings_entities?.bass) {
-            syncedConfig.settings_entities = { ...config.settings_entities, bass: config.bass_entity };
+        if (config.bass_entity && !syncedConfig.settings_entities?.bass) {
+            syncedConfig.settings_entities = { ...syncedConfig.settings_entities, bass: config.bass_entity };
         }
-        if (config.treble_entity && !config.settings_entities?.treble) {
-            syncedConfig.settings_entities = { ...config.settings_entities, treble: config.treble_entity };
+        if (config.treble_entity && !syncedConfig.settings_entities?.treble) {
+            syncedConfig.settings_entities = { ...syncedConfig.settings_entities, treble: config.treble_entity };
         }
-        if (config.tone_bypass_entity && !config.settings_entities?.tone_bypass) {
-            syncedConfig.settings_entities = { ...config.settings_entities, tone_bypass: config.tone_bypass_entity };
+        if (config.tone_bypass_entity && !syncedConfig.settings_entities?.tone_bypass) {
+            syncedConfig.settings_entities = { ...syncedConfig.settings_entities, tone_bypass: config.tone_bypass_entity };
         }
-        if (config.speaker_a_entity && !config.settings_entities?.speakers_a) {
-            syncedConfig.settings_entities = { ...config.settings_entities, speakers_a: config.speaker_a_entity };
+        if (config.speaker_a_entity && !syncedConfig.settings_entities?.speakers_a) {
+            syncedConfig.settings_entities = { ...syncedConfig.settings_entities, speakers_a: config.speaker_a_entity };
         }
-        if (config.speaker_b_entity && !config.settings_entities?.speakers_b) {
-            syncedConfig.settings_entities = { ...config.settings_entities, speakers_b: config.speaker_b_entity };
+        if (config.speaker_b_entity && !syncedConfig.settings_entities?.speakers_b) {
+            syncedConfig.settings_entities = { ...syncedConfig.settings_entities, speakers_b: config.speaker_b_entity };
         }
         this._config = syncedConfig;
     }
