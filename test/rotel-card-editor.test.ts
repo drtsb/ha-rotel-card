@@ -73,6 +73,53 @@ describe("rotel-card-editor", () => {
       });
     });
 
+  it("falls back to searching entities when main entity has no platform", async () => {
+    const editor = await createEditor(CONFIG, {
+      "media_player.rotel": { entity_id: "media_player.rotel" },
+      "media_player.rotel2": { entity_id: "media_player.rotel2", platform: INTEGRATION_DOMAIN },
+    });
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const schema = (form as any).schema;
+    expect(schema).toBeTruthy();
+  });
+
+  it("returns false when platform undefined in _hasDomainForPlatform", async () => {
+    const editor = await createEditor(CONFIG, {});
+    const res = (editor as any)._hasDomainForPlatform("number", undefined);
+    expect(res).toBe(false);
+  });
+
+  it("returns true for known domain in _hasDomainForPlatform", async () => {
+    const editor = await createEditor(CONFIG, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN },
+      "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN },
+    });
+    const res = (editor as any)._hasDomainForPlatform("number", INTEGRATION_DOMAIN);
+    expect(res).toBe(true);
+  });
+
+  it("returns false for unknown domain in _hasDomainForPlatform", async () => {
+    const editor = await createEditor(CONFIG, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN },
+    });
+    const res = (editor as any)._hasDomainForPlatform("foo", INTEGRATION_DOMAIN);
+    expect(res).toBe(false);
+  });
+
+  it("uses switch/select selectors when platform has those domains", async () => {
+    const editor = await createEditor(CONFIG, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN },
+      "switch.rotel_a": { entity_id: "switch.rotel_a", platform: INTEGRATION_DOMAIN },
+      "select.rotel_d": { entity_id: "select.rotel_d", platform: INTEGRATION_DOMAIN },
+    });
+    // force show_settings
+    editor.setConfig({ ...CONFIG, show_settings: true } as any);
+    await editor.updateComplete;
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const schema = (form as any).schema;
+    expect(schema).toBeTruthy();
+  });
+
     it("falls back to domain-only filter when no rotel_control entities exist", async () => {
       const editor = await createEditor(CONFIG, {
         "media_player.other": { entity_id: "media_player.other", platform: "other_integration" },
@@ -412,6 +459,24 @@ describe("rotel-card-editor", () => {
     expect(newConfig.tone_bypass_entity).toBe("switch.tone_bypass");
     expect(newConfig.speaker_a_entity).toBe("switch.spk_a");
     expect(newConfig.speaker_b_entity).toBe("switch.spk_b");
+  });
+
+  it("auto-fills when entity changes to new value", async () => {
+    const editor = await createEditor({ ...CONFIG, entity: "media_player.old" }, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+      "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
+      "number.rotel_treble": { entity_id: "number.rotel_treble", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "treble" },
+      "number.rotel_balance": { entity_id: "number.rotel_balance", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "balance" },
+      "select.rotel_dimmer": { entity_id: "select.rotel_dimmer", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "dimmer" },
+      "switch.rotel_tone_bypass": { entity_id: "switch.rotel_tone_bypass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bypass" },
+      "switch.rotel_speaker_a": { entity_id: "switch.rotel_speaker_a", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "speaker_a" },
+      "switch.rotel_speaker_b": { entity_id: "switch.rotel_speaker_b", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "speaker_b" },
+    });
+    const promise = oneEvent(editor, "config-changed");
+    editor.valueChanged({ detail: { value: { entity: "media_player.rotel" } } } as CustomEvent);
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+    expect(newConfig.bass_entity).toBe("number.rotel_bass");
   });
 });
 

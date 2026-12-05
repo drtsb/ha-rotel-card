@@ -111,24 +111,17 @@ export class RotelCardEditor extends LitElement {
     const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
     if (entityChanged) {
       const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
-      if (discovered.bass_entity) newConfig.bass_entity = discovered.bass_entity;
-      if (discovered.treble_entity) newConfig.treble_entity = discovered.treble_entity;
-      if (discovered.balance_entity) newConfig.balance_entity = discovered.balance_entity;
-      if (discovered.dimmer_entity) newConfig.dimmer_entity = discovered.dimmer_entity;
-      if (discovered.tone_bypass_entity) newConfig.tone_bypass_entity = discovered.tone_bypass_entity;
-      if (discovered.speaker_a_entity) newConfig.speaker_a_entity = discovered.speaker_a_entity;
-      if (discovered.speaker_b_entity) newConfig.speaker_b_entity = discovered.speaker_b_entity;
+      Object.assign(newConfig, discovered);
       // sync to settings_entities
-      newConfig.settings_entities = {
-        ...newConfig.settings_entities,
-        ...(discovered.bass_entity ? { bass: discovered.bass_entity } : {}),
-        ...(discovered.treble_entity ? { treble: discovered.treble_entity } : {}),
-        ...(discovered.balance_entity ? { balance: discovered.balance_entity } : {}),
-        ...(discovered.dimmer_entity ? { dimmer: discovered.dimmer_entity } : {}),
-        ...(discovered.tone_bypass_entity ? { tone_bypass: discovered.tone_bypass_entity } : {}),
-        ...(discovered.speaker_a_entity ? { speakers_a: discovered.speaker_a_entity } : {}),
-        ...(discovered.speaker_b_entity ? { speakers_b: discovered.speaker_b_entity } : {}),
-      };
+      const synced: Record<string, string> = { ...(newConfig.settings_entities ?? {}) };
+      if (discovered.bass_entity) synced.bass = discovered.bass_entity;
+      if (discovered.treble_entity) synced.treble = discovered.treble_entity;
+      if (discovered.balance_entity) synced.balance = discovered.balance_entity;
+      if (discovered.dimmer_entity) synced.dimmer = discovered.dimmer_entity;
+      if (discovered.tone_bypass_entity) synced.tone_bypass = discovered.tone_bypass_entity;
+      if (discovered.speaker_a_entity) synced.speakers_a = discovered.speaker_a_entity;
+      if (discovered.speaker_b_entity) synced.speakers_b = discovered.speaker_b_entity;
+      newConfig.settings_entities = synced;
     }
 
     // Sync nested settings_entities back to top-level fields for backward compatibility
@@ -176,7 +169,9 @@ export class RotelCardEditor extends LitElement {
   private _hasDomainForPlatform(domain: string, platform: string | undefined): boolean {
     const entities = (this.hass as { entities?: EditorHassEntities } | undefined)?.entities;
     if (!entities || !platform) return false;
-    return Object.values(entities).some((e) => e?.platform === platform && (domain === "number" ? e?.entity_id?.startsWith("number.") : domain === "switch" ? e?.entity_id?.startsWith("switch.") : domain === "select" ? e?.entity_id?.startsWith("select.") : false));
+    const prefix = domain === "number" ? "number." : domain === "switch" ? "switch." : domain === "select" ? "select." : null;
+    if (!prefix) return false;
+    return Object.values(entities).some((e) => e?.platform === platform && (e?.entity_id ?? "").startsWith(prefix));
   }
 
   private _childEntitySelector(domain: string, platform: string | undefined): FormSchemaLeaf["selector"] {

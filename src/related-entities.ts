@@ -34,7 +34,7 @@ export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDi
         const regEntry = entry as { device_id?: unknown; translation_key?: string };
         if (regEntry.device_id !== deviceId) continue;
         const domain = String(entityId).split(".")[0];
-        if (domain !== "number" && domain !== "switch") continue;
+        if (domain !== "number" && domain !== "switch" && domain !== "select") continue;
         const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
         for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
           const key = rawKey as keyof AutoDiscoveredEntities;
@@ -54,6 +54,7 @@ export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDi
     bass_entity: `number.${prefix}_bass`,
     treble_entity: `number.${prefix}_treble`,
     balance_entity: `number.${prefix}_balance`,
+    dimmer_entity: `select.${prefix}_dimmer`,
     tone_bypass_entity: `switch.${prefix}_tone_bypass`,
     speaker_a_entity: `switch.${prefix}_speaker_a`,
     speaker_b_entity: `switch.${prefix}_speaker_b`,
