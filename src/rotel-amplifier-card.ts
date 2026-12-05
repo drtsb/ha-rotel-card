@@ -9,6 +9,8 @@ import { localize, getLanguage, type SupportedLanguage } from "./localize/locali
 import { discoverRelatedEntities } from "./related-entities";
 
 type ThemePreset = "silver" | "black" | "champagne" | "minimal";
+/** Config theme value: a concrete preset or "auto" (follow HA dark/light mode). */
+type ThemeConfig = ThemePreset | "auto";
 type VolumeControl = "slider" | "knob";
 
 /** Maximum volume in Rotel units (0–96 scale). */
@@ -34,7 +36,7 @@ interface RotelCardConfig {
   show_inputs?: boolean;
   show_settings?: boolean;
   hide_volume?: boolean;
-  theme?: ThemePreset;
+  theme?: ThemeConfig;
   volume_control?: VolumeControl;
   custom_theme_vars?: Record<string, string>;
   /** Explicit entity IDs for tone/speaker controls (optional — auto-discovered if omitted). */
@@ -121,10 +123,25 @@ export class RotelAmplifierCard extends LitElement {
   /** Debounce timers for settings sliders */
   private _settingsDebounceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
-  /** Apply theme preset as data-theme attribute on host */
+  /**
+   * Resolve the effective theme preset.
+   *
+   * When `theme` is omitted or set to "auto", follow the Home Assistant
+   * dark/light mode: dark mode → "black", light mode → "silver".
+   * An explicit preset (silver/black/champagne/minimal) is used as-is.
+   */
+  private _resolveTheme(): ThemePreset {
+    const theme = this._config?.theme;
+    if (!theme || theme === "auto") {
+      const themes = this.hass?.themes as { darkMode?: boolean } | undefined;
+      return themes?.darkMode === true ? "black" : "silver";
+    }
+    return theme;
+  }
+
+  /** Apply the resolved theme preset as data-theme attribute on host */
   private _applyThemePreset(): void {
-    const theme = this._config?.theme ?? "silver";
-    this.setAttribute("data-theme", theme);
+    this.setAttribute("data-theme", this._resolveTheme());
   }
 
   public setConfig(config: RotelCardConfig): void {
@@ -196,7 +213,16 @@ export class RotelAmplifierCard extends LitElement {
       }
     }
 
-    const result: any = { entity, show_name: true, show_volume: true, show_inputs: true };
+    const result: any = {
+      entity,
+      show_name: true,
+      show_volume: true,
+      show_inputs: true,
+      theme: "auto",
+      volume_control: "knob",
+      show_settings: false,
+      hide_volume: false,
+    };
     if (entity && hass) {
       const discovered = discoverRelatedEntities(hass, entity);
       Object.assign(result, discovered);
@@ -216,6 +242,9 @@ export class RotelAmplifierCard extends LitElement {
     if (changed.has("_config")) {
       this._applyThemePreset();
       this.applyThemeVariables();
+    } else if (changed.has("hass")) {
+      // Re-resolve the theme when hass changes so "auto" follows HA dark mode.
+      this._applyThemePreset();
     }
   }
 
@@ -662,6 +691,9 @@ export class RotelAmplifierCard extends LitElement {
 
   /** Render either the rotary knob or the classic slider based on config. */
   private _renderVolumeControl(effectiveVolume: number, fixedVolume: boolean, on: boolean) {
+    // When "hide volume" is enabled, omit the control entirely in every mode
+    // (knob/slider) so no empty gap is left in the layout.
+    if (this._config?.hide_volume === true) return nothing;
     const disabled = fixedVolume || !on;
     const mode = this._config?.volume_control ?? "knob";
     if (mode === "slider") {

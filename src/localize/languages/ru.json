@@ -32,6 +32,7 @@
     "volume_control_slider": "Ползунок",
     "show_settings": "Показать панель настроек",
     "hide_volume": "Скрыть управление громкостью",
+    "theme_auto": "Авто (тема HA)",
     "theme_silver": "Серебро",
     "theme_black": "Чёрный",
     "theme_champagne": "Шампань",

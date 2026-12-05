@@ -7,6 +7,8 @@ import { discoverRelatedEntities } from "./related-entities";
 const INTEGRATION_DOMAIN = "rotel_control";
 
 type ThemePreset = "silver" | "black" | "champagne" | "minimal";
+/** Config theme value: a concrete preset or "auto" (follow HA dark/light mode). */
+type ThemeConfig = ThemePreset | "auto";
 type VolumeControl = "slider" | "knob";
 
 interface RotelCardConfig {
@@ -15,7 +17,7 @@ interface RotelCardConfig {
   model?: string;
   show_settings?: boolean;
   hide_volume?: boolean;
-  theme?: ThemePreset;
+  theme?: ThemeConfig;
   volume_control?: VolumeControl;
   /** Explicit entity IDs for tone/speaker controls (optional — auto-discovered if omitted). */
   bass_entity?: string;
@@ -205,6 +207,7 @@ export class RotelCardEditor extends LitElement {
     const t = (key: string) => localize(this.hass, "editor", key);
 
     const themeOptions = [
+      { value: "auto", label: t("theme_auto") },
       { value: "silver", label: t("theme_silver") },
       { value: "black", label: t("theme_black") },
       { value: "champagne", label: t("theme_champagne") },
@@ -267,10 +270,21 @@ export class RotelCardEditor extends LitElement {
       );
     }
 
+    // Normalize the config before handing it to <ha-form> so that fields which
+    // are undefined in a freshly-added card still show their real default value
+    // in selects/toggles instead of appearing empty.
+    const data: RotelCardConfig = {
+      ...this._config,
+      theme: this._config.theme ?? "auto",
+      volume_control: this._config.volume_control ?? "knob",
+      show_settings: this._config.show_settings ?? false,
+      hide_volume: this._config.hide_volume ?? false,
+    };
+
     return html`
       <ha-form
         .hass=${this.hass}
-        .data=${this._config}
+        .data=${data}
         .schema=${schema}
         .computeLabel=${this.computeLabel}
         .computeHelper=${this.computeHelper}

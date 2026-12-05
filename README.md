@@ -30,7 +30,7 @@ Inspired by the clean, minimal aesthetic of Hi-Fi equipment with a focus on volu
 - Automatic volume slider lock when **Fixed Volume / Pass-Through** is active
 - Optimized rendering with minimal flicker
 - Built-in **Visual Editor** for card setup through the Home Assistant UI
-- Four built-in color themes (**Silver**, **Black**, **Champagne**, **Minimal**) plus support for custom CSS variables (`theme_variables`)
+- Four built-in color themes (**Silver**, **Black**, **Champagne**, **Minimal**) plus an **Auto** mode that follows the Home Assistant dark/light theme, and support for custom CSS variables (`theme_variables`)
 - Smart handling of fixed-volume sources (volume slider is automatically disabled)
 - Slide-out panel with additional settings (**Bass**, **Treble**, **Balance**) that can be hidden (`show_settings`)
 - **Multi-language support**: English, German, French, Spanish, Italian, Dutch, Polish, Portuguese, Simplified Chinese, Russian (auto-detected from Home Assistant locale)
@@ -94,9 +94,10 @@ theme_variables:
 | `type` | `string` | Yes | Must be `custom:rotel-card` |
 | `entity` | `string` | Yes | Main `media_player` entity for your Rotel amplifier (e.g., `media_player.rotel_amplifier`) |
 | `name` | `string` | No | Custom card title. Defaults to the entity's `friendly_name` |
-| `theme` | `string` | No | Built-in theme preset: `silver` (default), `black`, `champagne`, `minimal` |
+| `theme` | `string` | No | Built-in theme preset: `auto` (default, follows HA dark/light mode), `silver`, `black`, `champagne`, `minimal` |
 | `volume_control` | `string` | No | Volume control style: `knob` (Rotel RA-1572 rotary knob, default) or `slider` |
-| `show_settings` | `boolean` | No | Show/hide the slide-out additional settings panel (`true`/`false`, default `true`) |
+| `show_settings` | `boolean` | No | Show/hide the slide-out additional settings panel (`true`/`false`, default `false`) |
+| `hide_volume` | `boolean` | No | Hide the volume control (knob/slider) in every mode (`true`/`false`, default `false`) |
 | `tone_bypass_entity` | `string` | No | Entity for Tone Bypass control (`switch`/`binary_sensor` depending on integration) |
 | `bass_entity` | `string` | No | Entity for Bass adjustment (`number`/`select`) |
 | `treble_entity` | `string` | No | Entity for Treble adjustment (`number`/`select`) |

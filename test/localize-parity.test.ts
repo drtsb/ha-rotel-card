@@ -46,6 +46,7 @@ describe("localization key parity", () => {
       "volume_control_slider",
       "show_settings",
       "hide_volume",
+      "theme_auto",
       "theme_silver",
       "theme_black",
       "theme_champagne",

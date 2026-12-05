@@ -108,6 +108,7 @@ var editor$9 = {
 	volume_control_slider: "Slider",
 	show_settings: "Show settings panel",
 	hide_volume: "Hide volume controls",
+	theme_auto: "Auto (HA theme)",
 	theme_silver: "Silver",
 	theme_black: "Black",
 	theme_champagne: "Champagne",
@@ -169,6 +170,7 @@ var editor$8 = {
 	volume_control_slider: "Schieberegler",
 	show_settings: "Einstellungsbereich anzeigen",
 	hide_volume: "Lautstärkeregelung ausblenden",
+	theme_auto: "Automatisch (HA-Design)",
 	theme_silver: "Silber",
 	theme_black: "Schwarz",
 	theme_champagne: "Champagner",
@@ -230,6 +232,7 @@ var editor$7 = {
 	volume_control_slider: "Curseur",
 	show_settings: "Afficher le panneau de réglages",
 	hide_volume: "Masquer les contrôles de volume",
+	theme_auto: "Automatique (thème HA)",
 	theme_silver: "Argent",
 	theme_black: "Noir",
 	theme_champagne: "Champagne",
@@ -291,6 +294,7 @@ var editor$6 = {
 	volume_control_slider: "Deslizador",
 	show_settings: "Mostrar panel de ajustes",
 	hide_volume: "Ocultar controles de volumen",
+	theme_auto: "Automático (tema HA)",
 	theme_silver: "Plata",
 	theme_black: "Negro",
 	theme_champagne: "Champán",
@@ -352,6 +356,7 @@ var editor$5 = {
 	volume_control_slider: "Cursore",
 	show_settings: "Mostra pannello impostazioni",
 	hide_volume: "Nascondi controlli volume",
+	theme_auto: "Automatico (tema HA)",
 	theme_silver: "Argento",
 	theme_black: "Nero",
 	theme_champagne: "Champagne",
@@ -413,6 +418,7 @@ var editor$4 = {
 	volume_control_slider: "Schuifregelaar",
 	show_settings: "Instellingenpaneel tonen",
 	hide_volume: "Volumebediening verbergen",
+	theme_auto: "Automatisch (HA-thema)",
 	theme_silver: "Zilver",
 	theme_black: "Zwart",
 	theme_champagne: "Champagne",
@@ -474,6 +480,7 @@ var editor$3 = {
 	volume_control_slider: "Suwak",
 	show_settings: "Pokaż panel ustawień",
 	hide_volume: "Ukryj sterowanie głośnością",
+	theme_auto: "Automatyczny (motyw HA)",
 	theme_silver: "Srebrny",
 	theme_black: "Czarny",
 	theme_champagne: "Szampański",
@@ -535,6 +542,7 @@ var editor$2 = {
 	volume_control_slider: "Deslizador",
 	show_settings: "Mostrar painel de configurações",
 	hide_volume: "Ocultar controles de volume",
+	theme_auto: "Automático (tema HA)",
 	theme_silver: "Prata",
 	theme_black: "Preto",
 	theme_champagne: "Champanhe",
@@ -596,6 +604,7 @@ var editor$1 = {
 	volume_control_slider: "滑块",
 	show_settings: "显示设置面板",
 	hide_volume: "隐藏音量控制",
+	theme_auto: "自动（HA 主题）",
 	theme_silver: "银色",
 	theme_black: "黑色",
 	theme_champagne: "香槟金",
@@ -657,6 +666,7 @@ var editor = {
 	volume_control_slider: "Ползунок",
 	show_settings: "Показать панель настроек",
 	hide_volume: "Скрыть управление громкостью",
+	theme_auto: "Авто (тема HA)",
 	theme_silver: "Серебро",
 	theme_black: "Чёрный",
 	theme_champagne: "Шампань",
@@ -942,6 +952,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const showSettings = this._config.show_settings === true;
         const t = (key) => localize(this.hass, "editor", key);
         const themeOptions = [
+            { value: "auto", label: t("theme_auto") },
             { value: "silver", label: t("theme_silver") },
             { value: "black", label: t("theme_black") },
             { value: "champagne", label: t("theme_champagne") },
@@ -996,10 +1007,20 @@ let RotelCardEditor = class RotelCardEditor extends i {
                 ],
             });
         }
+        // Normalize the config before handing it to <ha-form> so that fields which
+        // are undefined in a freshly-added card still show their real default value
+        // in selects/toggles instead of appearing empty.
+        const data = {
+            ...this._config,
+            theme: this._config.theme ?? "auto",
+            volume_control: this._config.volume_control ?? "knob",
+            show_settings: this._config.show_settings ?? false,
+            hide_volume: this._config.hide_volume ?? false,
+        };
         return b `
       <ha-form
         .hass=${this.hass}
-        .data=${this._config}
+        .data=${data}
         .schema=${schema}
         .computeLabel=${this.computeLabel}
         .computeHelper=${this.computeHelper}
@@ -1079,10 +1100,24 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         // Tone knob pointer tracking - per-pointer state to support multi-touch
         this._toneKnobPointerState = new Map();
     }
-    /** Apply theme preset as data-theme attribute on host */
+    /**
+     * Resolve the effective theme preset.
+     *
+     * When `theme` is omitted or set to "auto", follow the Home Assistant
+     * dark/light mode: dark mode → "black", light mode → "silver".
+     * An explicit preset (silver/black/champagne/minimal) is used as-is.
+     */
+    _resolveTheme() {
+        const theme = this._config?.theme;
+        if (!theme || theme === "auto") {
+            const themes = this.hass?.themes;
+            return themes?.darkMode === true ? "black" : "silver";
+        }
+        return theme;
+    }
+    /** Apply the resolved theme preset as data-theme attribute on host */
     _applyThemePreset() {
-        const theme = this._config?.theme ?? "silver";
-        this.setAttribute("data-theme", theme);
+        this.setAttribute("data-theme", this._resolveTheme());
     }
     setConfig(config) {
         if (!config.entity)
@@ -1146,7 +1181,16 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
                 }
             }
         }
-        const result = { entity, show_name: true, show_volume: true, show_inputs: true };
+        const result = {
+            entity,
+            show_name: true,
+            show_volume: true,
+            show_inputs: true,
+            theme: "auto",
+            volume_control: "knob",
+            show_settings: false,
+            hide_volume: false,
+        };
         if (entity && hass) {
             const discovered = discoverRelatedEntities(hass, entity);
             Object.assign(result, discovered);
@@ -1165,6 +1209,10 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (changed.has("_config")) {
             this._applyThemePreset();
             this.applyThemeVariables();
+        }
+        else if (changed.has("hass")) {
+            // Re-resolve the theme when hass changes so "auto" follows HA dark mode.
+            this._applyThemePreset();
         }
     }
     disconnectedCallback() {
@@ -1588,6 +1636,10 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
     }
     /** Render either the rotary knob or the classic slider based on config. */
     _renderVolumeControl(effectiveVolume, fixedVolume, on) {
+        // When "hide volume" is enabled, omit the control entirely in every mode
+        // (knob/slider) so no empty gap is left in the layout.
+        if (this._config?.hide_volume === true)
+            return A;
         const disabled = fixedVolume || !on;
         const mode = this._config?.volume_control ?? "knob";
         if (mode === "slider") {

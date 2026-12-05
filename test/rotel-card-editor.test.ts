@@ -183,6 +183,7 @@ describe("rotel-card-editor", () => {
       selector: {
         select: {
           options: [
+            { value: "auto", label: "Auto (HA theme)" },
             { value: "silver", label: "Silver" },
             { value: "black", label: "Black" },
             { value: "champagne", label: "Champagne" },

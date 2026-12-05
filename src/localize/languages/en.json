@@ -32,6 +32,7 @@
     "volume_control_slider": "Slider",
     "show_settings": "Show settings panel",
     "hide_volume": "Hide volume controls",
+    "theme_auto": "Auto (HA theme)",
     "theme_silver": "Silver",
     "theme_black": "Black",
     "theme_champagne": "Champagne",
