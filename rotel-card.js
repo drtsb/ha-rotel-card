@@ -905,6 +905,16 @@ const TONE_MAX = 10;
 /** Knob rotation range: -135° .. +135° (0 at 12 o'clock) */
 const KNOB_MIN_ANGLE = -135;
 const KNOB_MAX_ANGLE = 135;
+/** Keywords matched against translation_key or entity_id for each entity role. */
+const AUTO_DISCOVER_KEYWORDS = {
+    bass_entity: ["bass"],
+    treble_entity: ["treble"],
+    balance_entity: ["balance"],
+    dimmer_entity: ["dimmer"],
+    tone_bypass_entity: ["bypass", "tone_bypass"],
+    speaker_a_entity: ["speaker_a"],
+    speaker_b_entity: ["speaker_b"],
+};
 const FIXED_VOLUME_ATTRIBUTES = [
     "fixed_volume",
     "fixedVolume",
@@ -1047,10 +1057,56 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         // Legacy attribute-based detection
         return isFixedVolumeActive(attrs);
     }
-    /** Auto-discover tone/speaker entities by suffix from the main media_player entity ID. */
+    /**
+     * Auto-discover tone/speaker entities linked to the main media_player.
+     *
+     * Resolution priority per entity:
+     *  1. Explicit config override (this._config.* / settings_entities.*) —
+     *     resolved by the caller via `??`, so auto-discovery never overrides it.
+     *  2. device_id of the main entity via this.hass.entities (entity registry).
+     *     All entities sharing the device_id are matched by domain (number/switch)
+     *     and keywords in translation_key or entity_id.
+     *  3. Fallback: prefix-based entity_id search in this.hass.states when
+     *     this.hass.entities is unavailable (old HA versions / simplified mocks).
+     */
     _autoDiscoverEntities() {
         const mainEntity = this._config?.entity;
-        if (!mainEntity || !this.hass?.states)
+        if (!mainEntity || !this.hass)
+            return {};
+        // --- 2. Device-id based discovery via the entity registry (hass.entities) ---
+        const entities = this.hass.entities;
+        if (entities) {
+            const mainEntry = entities[mainEntity];
+            const deviceId = mainEntry && typeof mainEntry === "object"
+                ? mainEntry.device_id
+                : undefined;
+            if (deviceId) {
+                const found = {};
+                for (const [entityId, entry] of Object.entries(entities)) {
+                    if (!entry || typeof entry !== "object")
+                        continue;
+                    const regEntry = entry;
+                    if (regEntry.device_id !== deviceId)
+                        continue;
+                    const domain = String(entityId).split(".")[0];
+                    if (domain !== "number" && domain !== "switch")
+                        continue;
+                    const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
+                    for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
+                        const key = rawKey;
+                        if (found[key])
+                            continue;
+                        if (keywords.some((kw) => text.includes(kw))) {
+                            found[key] = entityId;
+                            break;
+                        }
+                    }
+                }
+                return found;
+            }
+        }
+        // --- 3. Fallback: prefix-based search in hass.states ---
+        if (!this.hass?.states)
             return {};
         const prefix = mainEntity.replace(/^media_player\./, "");
         const candidates = {
@@ -1065,32 +1121,6 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             const state = this.hass.states[entityId];
             if (state && state.state !== "unavailable" && state.state !== "unknown") {
                 found[key] = entityId;
-            }
-        }
-        // Fallback: if prefix-based discovery didn't find all entities, try device_id matching
-        const mainState = this.hass.states[mainEntity];
-        const deviceId = mainState?.attributes?.device_id;
-        if (deviceId && Object.keys(found).length < Object.keys(candidates).length) {
-            // Search for number/switch entities with the same device_id
-            for (const [entityId, state] of Object.entries(this.hass.states)) {
-                if (state.attributes?.device_id !== deviceId)
-                    continue;
-                if (entityId.startsWith("number.")) {
-                    const suffix = entityId.replace(`number.${prefix}_`, "");
-                    if (suffix === "bass" && !found.bass_entity)
-                        found.bass_entity = entityId;
-                    else if (suffix === "treble" && !found.treble_entity)
-                        found.treble_entity = entityId;
-                }
-                else if (entityId.startsWith("switch.")) {
-                    const suffix = entityId.replace(`switch.${prefix}_`, "");
-                    if (suffix === "tone_bypass" && !found.tone_bypass_entity)
-                        found.tone_bypass_entity = entityId;
-                    else if (suffix === "speaker_a" && !found.speaker_a_entity)
-                        found.speaker_a_entity = entityId;
-                    else if (suffix === "speaker_b" && !found.speaker_b_entity)
-                        found.speaker_b_entity = entityId;
-                }
             }
         }
         return found;
@@ -1345,13 +1375,15 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const toneBypassEntity = this._config.tone_bypass_entity ?? settingsEntities.tone_bypass ?? autoEntities.tone_bypass_entity;
         const speakerAEntity = this._config.speaker_a_entity ?? settingsEntities.speakers_a ?? autoEntities.speaker_a_entity;
         const speakerBEntity = this._config.speaker_b_entity ?? settingsEntities.speakers_b ?? autoEntities.speaker_b_entity;
+        const balanceEntity = settingsEntities.balance ?? autoEntities.balance_entity;
+        const dimmerEntity = settingsEntities.dimmer ?? autoEntities.dimmer_entity;
         // Fetch settings entity states
         const bassState = bassEntity ? this.hass.states[bassEntity] : null;
         const trebleState = trebleEntity ? this.hass.states[trebleEntity] : null;
-        const balanceState = settingsEntities.balance ? this.hass.states[settingsEntities.balance] : null;
+        const balanceState = balanceEntity ? this.hass.states[balanceEntity] : null;
         const speakersAState = speakerAEntity ? this.hass.states[speakerAEntity] : null;
         const speakersBState = speakerBEntity ? this.hass.states[speakerBEntity] : null;
-        const dimmerState = settingsEntities.dimmer ? this.hass.states[settingsEntities.dimmer] : null;
+        const dimmerState = dimmerEntity ? this.hass.states[dimmerEntity] : null;
         const toneBypassState = toneBypassEntity ? this.hass.states[toneBypassEntity] : null;
         // Check if any settings entities are actually configured and available
         const configuredSettings = [
@@ -1428,11 +1460,11 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
                 <div class="settings-grid">
                   ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, toneBypassState, toneBypassEntity, trebleEntity)}
                   ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, toneBypassState, toneBypassEntity, trebleEntity)}
-                  ${this._renderNumberSetting(t("settings", "balance"), balanceState, settingsEntities.balance)}
+                  ${this._renderNumberSetting(t("settings", "balance"), balanceState, balanceEntity)}
                   ${this._renderSwitchSetting(t("settings", "speakers_a"), speakersAState, speakerAEntity)}
                   ${this._renderSwitchSetting(t("settings", "speakers_b"), speakersBState, speakerBEntity)}
                   ${this._renderSwitchSetting(t("settings", "tone_bypass"), toneBypassState, toneBypassEntity)}
-                  ${this._renderSelectSetting(t("settings", "dimmer"), dimmerState, settingsEntities.dimmer)}
+                  ${this._renderSelectSetting(t("settings", "dimmer"), dimmerState, dimmerEntity)}
                 </div>
               </div>
             ` : ""}

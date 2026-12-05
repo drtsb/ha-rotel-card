@@ -1528,4 +1528,214 @@ describe("rotel-amplifier-card", () => {
       vi.useRealTimers();
     });
   });
+
+  describe("device-id auto-discovery", () => {
+    const DEVICE_ENTITY = "media_player.amp";
+    const DEVICE_ID = "device_rotel_amp";
+
+    function buildHass(overrides: { entities?: Record<string, unknown> } = {}) {
+      const callService = vi.fn().mockResolvedValue(undefined);
+      const states: Record<string, unknown> = {
+        [DEVICE_ENTITY]: {
+          entity_id: DEVICE_ENTITY,
+          state: "on",
+          attributes: { volume_level: 0.35, source: "CD", source_list: ["CD"], is_volume_muted: false },
+        },
+        "number.rotel_bass": {
+          entity_id: "number.rotel_bass",
+          state: "0",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        "number.rotel_treble": {
+          entity_id: "number.rotel_treble",
+          state: "0",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        "number.rotel_balance": {
+          entity_id: "number.rotel_balance",
+          state: "-4",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        "number.rotel_dimmer": {
+          entity_id: "number.rotel_dimmer",
+          state: "Medium",
+          attributes: {},
+        },
+        "switch.rotel_tone_bypass": {
+          entity_id: "switch.rotel_tone_bypass",
+          state: "off",
+          attributes: {},
+        },
+        "switch.rotel_speaker_a": {
+          entity_id: "switch.rotel_speaker_a",
+          state: "on",
+          attributes: {},
+        },
+        "switch.rotel_speaker_b": {
+          entity_id: "switch.rotel_speaker_b",
+          state: "off",
+          attributes: {},
+        },
+        // Same device_id, wrong domain — must be ignored
+        "sensor.rotel_temp": {
+          entity_id: "sensor.rotel_temp",
+          state: "22",
+          attributes: {},
+        },
+        // Same device_id, no matching keyword — must be ignored
+        "number.rotel_volume": {
+          entity_id: "number.rotel_volume",
+          state: "0.5",
+          attributes: { min: 0, max: 1, step: 0.01 },
+        },
+        // Duplicate keyword match — first entity wins
+        "number.rotel_bass_dup": {
+          entity_id: "number.rotel_bass_dup",
+          state: "9",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        // Different device — must not be discovered
+        "number.other_bass": {
+          entity_id: "number.other_bass",
+          state: "9",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        "switch.other_speaker_a": {
+          entity_id: "switch.other_speaker_a",
+          state: "on",
+          attributes: {},
+        },
+      };
+      const entities: Record<string, unknown> = {
+        [DEVICE_ENTITY]: { entity_id: DEVICE_ENTITY, device_id: DEVICE_ID },
+        "number.rotel_bass": { entity_id: "number.rotel_bass", device_id: DEVICE_ID, translation_key: "bass" },
+        "number.rotel_treble": { entity_id: "number.rotel_treble", device_id: DEVICE_ID, translation_key: "treble" },
+        "number.rotel_balance": { entity_id: "number.rotel_balance", device_id: DEVICE_ID, translation_key: "balance" },
+        "number.rotel_dimmer": { entity_id: "number.rotel_dimmer", device_id: DEVICE_ID, translation_key: "dimmer" },
+        "switch.rotel_tone_bypass": { entity_id: "switch.rotel_tone_bypass", device_id: DEVICE_ID, translation_key: "tone_bypass" },
+        "switch.rotel_speaker_a": { entity_id: "switch.rotel_speaker_a", device_id: DEVICE_ID, translation_key: "speaker_a" },
+        "switch.rotel_speaker_b": { entity_id: "switch.rotel_speaker_b", device_id: DEVICE_ID, translation_key: "speaker_b" },
+        "sensor.rotel_temp": { entity_id: "sensor.rotel_temp", device_id: DEVICE_ID, translation_key: "temperature" },
+        "number.rotel_volume": { entity_id: "number.rotel_volume", device_id: DEVICE_ID, translation_key: "volume" },
+        "number.rotel_bass_dup": { entity_id: "number.rotel_bass_dup", device_id: DEVICE_ID, translation_key: "bass" },
+        "number.other_bass": { entity_id: "number.other_bass", device_id: "device_other", translation_key: "bass" },
+        "switch.other_speaker_a": { entity_id: "switch.other_speaker_a", device_id: "device_other", translation_key: "speaker_a" },
+        ...overrides.entities,
+      };
+      const hass = { states, entities, callService } as unknown as HomeAssistant;
+      return { hass, callService };
+    }
+
+    async function mountCard(
+      config: Record<string, unknown> = {},
+      hass: HomeAssistant = buildHass().hass,
+    ): Promise<RotelAmplifierCard> {
+      const card = new RotelAmplifierCard() as RotelAmplifierCard;
+      card.setConfig({ type: "custom:rotel-amplifier-card", entity: DEVICE_ENTITY, ...config });
+      card.hass = hass;
+      await fixture(html`${card}`);
+      await elementUpdated(card);
+      return card;
+    }
+
+    it("auto-discovers all child entities by shared device_id from hass.entities", async () => {
+      const { hass } = buildHass();
+      const card = await mountCard({ show_settings: true }, hass);
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBe(2);
+      const toneValues = card.shadowRoot?.querySelectorAll(".tone-knob-value");
+      expect(toneValues?.[0]?.textContent).toBe("0");
+      expect(toneValues?.[1]?.textContent).toBe("0");
+
+      // Balance and dimmer are discovered and rendered too
+      expect(card.shadowRoot?.textContent).toContain("BALANCE");
+      expect(card.shadowRoot?.textContent).toContain("-4");
+      expect(card.shadowRoot?.textContent).toContain("DIMMER");
+
+      const speakerButtons = card.shadowRoot?.querySelectorAll(".speaker-btn");
+      expect(speakerButtons?.length).toBe(2);
+      expect(card.shadowRoot?.querySelector(".tone-bypass-btn")).toBeDefined();
+
+      // Duplicate keyword: first entity wins, bass stays "0" (not "9" from the dup)
+      expect(toneValues?.[0]?.textContent).toBe("0");
+    });
+
+    it("uses explicit config override over device-id auto-discovery", async () => {
+      const { hass } = buildHass();
+      const h = hass as any;
+      h.states["number.explicit_bass"] = {
+        entity_id: "number.explicit_bass",
+        state: "7",
+        attributes: { min: -10, max: 10, step: 1 },
+      };
+      h.entities["number.explicit_bass"] = {
+        entity_id: "number.explicit_bass",
+        device_id: DEVICE_ID,
+        translation_key: "bass",
+      };
+
+      const card = await mountCard(
+        { show_settings: true, bass_entity: "number.explicit_bass" },
+        hass,
+      );
+
+      card.hass = { ...hass } as HomeAssistant;
+      await card.updateComplete;
+
+      const toneValues = card.shadowRoot?.querySelectorAll(".tone-knob-value");
+      // Bass uses the explicit override, treble is still auto-discovered
+      expect(toneValues?.[0]?.textContent).toBe("+7");
+      expect(toneValues?.[1]?.textContent).toBe("0");
+      expect(card.shadowRoot?.querySelectorAll(".speaker-btn")?.length).toBe(2);
+    });
+
+    it("falls back to prefix search in hass.states when hass.entities is unavailable", async () => {
+      const states: Record<string, unknown> = {
+        "media_player.living_room_amp": {
+          entity_id: "media_player.living_room_amp",
+          state: "on",
+          attributes: { volume_level: 0.35, source: "CD", source_list: ["CD"], is_volume_muted: false },
+        },
+        "number.living_room_amp_bass": {
+          entity_id: "number.living_room_amp_bass",
+          state: "3",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        "number.living_room_amp_treble": {
+          entity_id: "number.living_room_amp_treble",
+          state: "-1",
+          attributes: { min: -10, max: 10, step: 1 },
+        },
+        "switch.living_room_amp_tone_bypass": {
+          entity_id: "switch.living_room_amp_tone_bypass",
+          state: "off",
+          attributes: {},
+        },
+        "switch.living_room_amp_speaker_a": {
+          entity_id: "switch.living_room_amp_speaker_a",
+          state: "on",
+          attributes: {},
+        },
+        "switch.living_room_amp_speaker_b": {
+          entity_id: "switch.living_room_amp_speaker_b",
+          state: "off",
+          attributes: {},
+        },
+      };
+      // No hass.entities at all (old HA / simplified mocks)
+      const hass = { states, callService: vi.fn() } as unknown as HomeAssistant;
+      const card = await mountCard(
+        { entity: "media_player.living_room_amp", show_settings: true },
+        hass,
+      );
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBe(2);
+      const toneValues = card.shadowRoot?.querySelectorAll(".tone-knob-value");
+      expect(toneValues?.[0]?.textContent).toBe("+3");
+      expect(toneValues?.[1]?.textContent).toBe("-1");
+      expect(card.shadowRoot?.querySelectorAll(".speaker-btn")?.length).toBe(2);
+    });
+  });
 });

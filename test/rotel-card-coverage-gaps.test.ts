@@ -773,34 +773,69 @@ describe("rotel-amplifier-card statement coverage completion", () => {
     expect(result).toEqual({});
   });
 
-  it("_autoDiscoverEntities falls back to device_id matching for all entity types (lines 247-253)", () => {
+  it("_autoDiscoverEntities discovers child entities by device_id from hass.entities (new device-id lookup)", () => {
     const card = new RotelAmplifierCard() as RotelAmplifierCard;
     card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
-    const unavailable = (entityId: string) => ({
-      entity_id: entityId,
-      state: "unavailable",
-      attributes: { device_id: "dev1" },
-      last_changed: "2024-01-01T00:00:00+00:00",
-      last_updated: "2024-01-01T00:00:00+00:00",
-      context: { id: "test", parent_id: null, user_id: null },
-    });
     const speakerA = "switch.rotel_speaker_a";
     const speakerB = "switch.rotel_speaker_b";
     const toneBypass = "switch.rotel_tone_bypass";
+    const balanceEntity = "number.rotel_balance";
     const states: Record<string, unknown> = {
       [ENTITY]: {
         entity_id: ENTITY,
         state: "on",
-        attributes: { device_id: "dev1" },
+        attributes: {},
         last_changed: "2024-01-01T00:00:00+00:00",
         last_updated: "2024-01-01T00:00:00+00:00",
         context: { id: "test", parent_id: null, user_id: null },
       },
-      [BASS_ENTITY]: unavailable(BASS_ENTITY),
-      [TREBLE_ENTITY]: unavailable(TREBLE_ENTITY),
-      [toneBypass]: unavailable(toneBypass),
-      [speakerA]: unavailable(speakerA),
-      [speakerB]: unavailable(speakerB),
+      [BASS_ENTITY]: { entity_id: BASS_ENTITY, state: "0", attributes: { min: -10, max: 10, step: 1 } },
+      [TREBLE_ENTITY]: { entity_id: TREBLE_ENTITY, state: "0", attributes: { min: -10, max: 10, step: 1 } },
+      [balanceEntity]: { entity_id: balanceEntity, state: "0", attributes: { min: -10, max: 10, step: 1 } },
+      [toneBypass]: { entity_id: toneBypass, state: "off", attributes: {} },
+      [speakerA]: { entity_id: speakerA, state: "on", attributes: {} },
+      [speakerB]: { entity_id: speakerB, state: "off", attributes: {} },
+    };
+    const entities: Record<string, unknown> = {
+      [ENTITY]: { entity_id: ENTITY, device_id: "dev1" },
+      [BASS_ENTITY]: { entity_id: BASS_ENTITY, device_id: "dev1", translation_key: "bass" },
+      [TREBLE_ENTITY]: { entity_id: TREBLE_ENTITY, device_id: "dev1", translation_key: "treble" },
+      [balanceEntity]: { entity_id: balanceEntity, device_id: "dev1", translation_key: "balance" },
+      [toneBypass]: { entity_id: toneBypass, device_id: "dev1", translation_key: "tone_bypass" },
+      [speakerA]: { entity_id: speakerA, device_id: "dev1", translation_key: "speaker_a" },
+      [speakerB]: { entity_id: speakerB, device_id: "dev1", translation_key: "speaker_b" },
+      // Same device_id but wrong domain — must be ignored
+      "sensor.rotel_temp": { entity_id: "sensor.rotel_temp", device_id: "dev1", translation_key: "temperature" },
+      // Same device_id but no matching keyword — must be ignored
+      "number.rotel_volume": { entity_id: "number.rotel_volume", device_id: "dev1", translation_key: "volume" },
+    };
+    // @ts-ignore
+    card.hass = { states, entities, callService: vi.fn() } as unknown as HomeAssistant;
+    // @ts-ignore
+    const result = card._autoDiscoverEntities();
+    expect(result.bass_entity).toBe(BASS_ENTITY);
+    expect(result.treble_entity).toBe(TREBLE_ENTITY);
+    expect(result.balance_entity).toBe(balanceEntity);
+    expect(result.tone_bypass_entity).toBe(toneBypass);
+    expect(result.speaker_a_entity).toBe(speakerA);
+    expect(result.speaker_b_entity).toBe(speakerB);
+    expect(result.dimmer_entity).toBeUndefined();
+  });
+
+  it("_autoDiscoverEntities falls back to prefix search when hass.entities is missing", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    const states: Record<string, unknown> = {
+      [ENTITY]: {
+        entity_id: ENTITY,
+        state: "on",
+        attributes: {},
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      },
+      [BASS_ENTITY]: { entity_id: BASS_ENTITY, state: "0", attributes: { min: -10, max: 10, step: 1 } },
+      [TREBLE_ENTITY]: { entity_id: TREBLE_ENTITY, state: "0", attributes: { min: -10, max: 10, step: 1 } },
     };
     // @ts-ignore
     card.hass = { states, callService: vi.fn() } as unknown as HomeAssistant;
@@ -808,9 +843,6 @@ describe("rotel-amplifier-card statement coverage completion", () => {
     const result = card._autoDiscoverEntities();
     expect(result.bass_entity).toBe(BASS_ENTITY);
     expect(result.treble_entity).toBe(TREBLE_ENTITY);
-    expect(result.tone_bypass_entity).toBe(toneBypass);
-    expect(result.speaker_a_entity).toBe(speakerA);
-    expect(result.speaker_b_entity).toBe(speakerB);
   });
 
   it("_debounceSetting clears an existing timer for the same entity (line 441)", async () => {
