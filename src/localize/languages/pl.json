@@ -43,7 +43,8 @@
     "speakers_a_entity": "Encja głośników A",
     "speakers_b_entity": "Encja głośników B",
     "dimmer_entity": "Encja dimmera",
-    "tone_bypass_entity": "Encja pomijania tonu"
+    "tone_bypass_entity": "Encja pomijania tonu",
+    "advanced_entities": "Zaawansowane encje"
   },
   "card": {
     "power_off": "Wyłącz",

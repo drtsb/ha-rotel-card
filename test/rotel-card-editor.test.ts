@@ -3,6 +3,30 @@ import { fixture, html, oneEvent } from "@open-wc/testing/pure";
 import { RotelCardEditor } from "../src/rotel-card-editor";
 import { RotelAmplifierCard } from "../src/rotel-amplifier-card";
 
+interface RotelCardConfig {
+  type: string;
+  entity: string;
+  model?: string;
+  show_settings?: boolean;
+  hide_volume?: boolean;
+  theme?: string;
+  volume_control?: string;
+  bass_entity?: string;
+  treble_entity?: string;
+  tone_bypass_entity?: string;
+  speaker_a_entity?: string;
+  speaker_b_entity?: string;
+  settings_entities?: {
+    bass?: string;
+    treble?: string;
+    balance?: string;
+    speakers_a?: string;
+    speakers_b?: string;
+    dimmer?: string;
+    tone_bypass?: string;
+  };
+}
+
 const CONFIG = { type: "custom:rotel-card", entity: "media_player.rotel" };
 
 const hass = {} as unknown as any;
@@ -16,6 +40,18 @@ async function createEditor(config: Record<string, unknown> = CONFIG) {
   return editor;
 }
 
+function getFieldNames(schema: any[]): string[] {
+  const names: string[] = [];
+  function collect(s: any[]) {
+    for (const item of s) {
+      if (item.name) names.push(item.name);
+      if (item.schema) collect(item.schema);
+    }
+  }
+  collect(schema);
+  return names;
+}
+
 describe("rotel-card-editor", () => {
   it("is registered as rotel-card-editor", () => {
     expect(customElements.get("rotel-card-editor")).toBe(RotelCardEditor);
@@ -26,9 +62,8 @@ describe("rotel-card-editor", () => {
     const form = editor.shadowRoot?.querySelector("ha-form");
     expect(form).toBeDefined();
     const schema = (form as any).schema;
-    // Schema should have: entity, model, theme, volume_control, show_settings, hide_volume,
-    // bass_entity, treble_entity, tone_bypass_entity, speaker_a_entity, speaker_b_entity = 11 items when show_settings is false
-    expect(schema).toHaveLength(11);
+    // Schema should have: entity, model, theme, volume_control, show_settings, hide_volume = 6 items when show_settings is false
+    expect(schema).toHaveLength(6);
     expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player" } } });
     expect(schema[1]).toMatchObject({ name: "model", selector: { text: {} } });
     expect(schema[2]).toMatchObject({
@@ -59,27 +94,118 @@ describe("rotel-card-editor", () => {
     });
     expect(schema[4]).toMatchObject({ name: "show_settings", selector: { boolean: {} } });
     expect(schema[5]).toMatchObject({ name: "hide_volume", selector: { boolean: {} } });
-    expect(schema[6]).toMatchObject({ name: "bass_entity", selector: { entity: { domain: "number" } } });
-    expect(schema[7]).toMatchObject({ name: "treble_entity", selector: { entity: { domain: "number" } } });
-    expect(schema[8]).toMatchObject({ name: "tone_bypass_entity", selector: { entity: { domain: "switch" } } });
-    expect(schema[9]).toMatchObject({ name: "speaker_a_entity", selector: { entity: { domain: "switch" } } });
-    expect(schema[10]).toMatchObject({ name: "speaker_b_entity", selector: { entity: { domain: "switch" } } });
   });
 
-  it("shows settings entities when show_settings is true", async () => {
+  it("shows expandable advanced entities section when show_settings is true", async () => {
     const editor = await createEditor({ ...CONFIG, show_settings: true });
     const form = editor.shadowRoot?.querySelector("ha-form");
     expect(form).toBeDefined();
     const schema = (form as any).schema;
-    // Should have 11 base + 7 settings entities = 18 items
-    expect(schema).toHaveLength(18);
-    expect(schema[11]).toMatchObject({ name: "settings_entities.bass", selector: { entity: { domain: "number" } } });
-    expect(schema[12]).toMatchObject({ name: "settings_entities.treble", selector: { entity: { domain: "number" } } });
-    expect(schema[13]).toMatchObject({ name: "settings_entities.balance", selector: { entity: { domain: "number" } } });
-    expect(schema[14]).toMatchObject({ name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } });
-    expect(schema[15]).toMatchObject({ name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } });
-    expect(schema[16]).toMatchObject({ name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } });
-    expect(schema[17]).toMatchObject({ name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } });
+    // Should have 6 base + 1 expandable section = 7 items
+    expect(schema).toHaveLength(7);
+    const expandable = schema[6];
+    expect(expandable).toMatchObject({
+      type: "expandable",
+      name: "advanced_entities",
+    });
+    expect(expandable.title).toBe("Advanced entities");
+    expect(expandable.schema).toHaveLength(7);
+    expect(expandable.schema[0]).toMatchObject({ name: "settings_entities.bass", selector: { entity: { domain: "number" } } });
+    expect(expandable.schema[1]).toMatchObject({ name: "settings_entities.treble", selector: { entity: { domain: "number" } } });
+    expect(expandable.schema[2]).toMatchObject({ name: "settings_entities.balance", selector: { entity: { domain: "number" } } });
+    expect(expandable.schema[3]).toMatchObject({ name: "settings_entities.speakers_a", selector: { entity: { domain: "switch" } } });
+    expect(expandable.schema[4]).toMatchObject({ name: "settings_entities.speakers_b", selector: { entity: { domain: "switch" } } });
+    expect(expandable.schema[5]).toMatchObject({ name: "settings_entities.dimmer", selector: { entity: { domain: "select" } } });
+    expect(expandable.schema[6]).toMatchObject({ name: "settings_entities.tone_bypass", selector: { entity: { domain: "switch" } } });
+  });
+
+  it("has no duplicate field names in schema", async () => {
+    const editor = await createEditor({ ...CONFIG, show_settings: true });
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const schema = (form as any).schema;
+    const names = getFieldNames(schema);
+    const uniqueNames = new Set(names);
+    expect(names.length).toBe(uniqueNames.size);
+  });
+
+  it("schema structure is valid: leaves have selector, expandables have schema", async () => {
+    const editor = await createEditor({ ...CONFIG, show_settings: true });
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const schema = (form as any).schema;
+
+    function validate(node: any, path: string = "") {
+      if (node.type === "expandable") {
+        expect(node.schema).toBeDefined();
+        expect(Array.isArray(node.schema)).toBe(true);
+        expect(node.selector).toBeUndefined();
+        expect(node.title).toBeDefined();
+        node.schema.forEach((child: any, i: number) => validate(child, `${path}.${node.name}[${i}]`));
+      } else {
+        // Leaf node
+        expect(node.selector).toBeDefined();
+        expect(node.schema).toBeUndefined();
+        expect(node.type).toBeUndefined();
+        expect(node.title).toBeUndefined();
+      }
+    }
+
+    schema.forEach((node: any, i: number) => validate(node, `[${i}]`));
+  });
+
+  it("preserves nested settings_entities values when toggling show_settings", async () => {
+    // Start with show_settings: true and nested values set
+    const editor = await createEditor({
+      ...CONFIG,
+      show_settings: true,
+      settings_entities: { bass: "number.test_bass", treble: "number.test_treble" },
+    });
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    expect(form).toBeDefined();
+
+    // Simulate toggling show_settings to false
+    editor.setConfig({ ...CONFIG, show_settings: false, settings_entities: { bass: "number.test_bass", treble: "number.test_treble" } });
+    await editor.updateComplete;
+
+    // Toggle back to true
+    editor.setConfig({ ...CONFIG, show_settings: true, settings_entities: { bass: "number.test_bass", treble: "number.test_treble" } });
+    await editor.updateComplete;
+
+    // Schema should have the expandable section with the same nested paths
+    const form2 = editor.shadowRoot?.querySelector("ha-form");
+    const schema = (form2 as any).schema;
+    const expandable = schema.find((s: any) => s.type === "expandable");
+    expect(expandable).toBeDefined();
+    expect(expandable.schema).toHaveLength(7);
+    // Verify nested paths are preserved
+    expect(expandable.schema[0]).toMatchObject({ name: "settings_entities.bass" });
+    expect(expandable.schema[1]).toMatchObject({ name: "settings_entities.treble" });
+  });
+
+  it("valueChanged deep merges settings_entities and syncs to top-level fields in event", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      show_settings: true,
+      settings_entities: { bass: "number.old_bass", treble: "number.old_treble" },
+    });
+
+    // Capture the config-changed event using oneEvent (must be set up BEFORE valueChanged)
+    const promise = oneEvent(editor, "config-changed");
+
+    // Simulate form sending partial settings_entities update (only bass)
+    editor.valueChanged({
+      detail: { value: { settings_entities: { bass: "number.new_bass" } } },
+    } as CustomEvent);
+
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+
+    // treble should be preserved (deep merge)
+    expect(newConfig.settings_entities?.treble).toBe("number.old_treble");
+    expect(newConfig.settings_entities?.bass).toBe("number.new_bass");
+
+    // Top-level fields should be synced
+    expect(newConfig.bass_entity).toBe("number.new_bass");
+    expect(newConfig.treble_entity).toBe("number.old_treble");
   });
 
   it("dispatches config-changed with merged values on value-changed", async () => {
@@ -119,12 +245,20 @@ describe("rotel-card-editor", () => {
     const editor = new RotelCardEditor() as RotelCardEditor;
     expect(editor.computeLabel({ name: "entity" })).toBe("entity");
     expect(editor.computeLabel({ name: "model" })).toBe("model");
+    expect(editor.computeLabel({ name: "advanced_entities" })).toBe("advanced_entities");
   });
 
   it("computeLabel resolves settings entity labels via the settings_entities branch", async () => {
     const editor = await createEditor({ ...CONFIG, show_settings: true });
     expect(editor.computeLabel({ name: "settings_entities.bass" })).toBe("Bass entity");
     expect(editor.computeLabel({ name: "settings_entities.tone_bypass" })).toBe("Tone Bypass entity");
+    expect(editor.computeLabel({ name: "settings_entities.speakers_a" })).toBe("Speakers A entity");
+    expect(editor.computeLabel({ name: "settings_entities.speakers_b" })).toBe("Speakers B entity");
+  });
+
+  it("computeLabel resolves expandable section title", async () => {
+    const editor = await createEditor({ ...CONFIG, show_settings: true });
+    expect(editor.computeLabel({ name: "advanced_entities" })).toBe("Advanced entities");
   });
 
   it("computeHelper returns undefined when hass is not set", () => {
@@ -154,6 +288,65 @@ describe("rotel-card-editor", () => {
     editor.setConfig(CONFIG as never);
     const result = (editor as any).render();
     expect(result).toBeDefined();
+  });
+
+  it("setConfig syncs top-level entity fields into settings_entities when not already set", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    editor.setConfig({
+      ...CONFIG,
+      bass_entity: "number.bass",
+      treble_entity: "number.treble",
+      tone_bypass_entity: "switch.tone_bypass",
+      speaker_a_entity: "switch.spk_a",
+      speaker_b_entity: "switch.spk_b",
+    } as never);
+    const cfg = (editor as any)._config as RotelCardConfig;
+    expect(cfg.settings_entities).toMatchObject({
+      bass: "number.bass",
+      treble: "number.treble",
+      tone_bypass: "switch.tone_bypass",
+      speakers_a: "switch.spk_a",
+      speakers_b: "switch.spk_b",
+    });
+  });
+
+  it("setConfig does not overwrite an existing settings_entities entry", () => {
+    const editor = new RotelCardEditor() as RotelCardEditor;
+    editor.setConfig({
+      ...CONFIG,
+      bass_entity: "number.bass",
+      settings_entities: { bass: "number.existing" },
+    } as never);
+    const cfg = (editor as any)._config as RotelCardConfig;
+    expect(cfg.settings_entities?.bass).toBe("number.existing");
+  });
+
+  it("valueChanged syncs settings_entities tone_bypass and speakers back to top-level fields", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      settings_entities: {
+        tone_bypass: "switch.tone_bypass",
+        speakers_a: "switch.spk_a",
+        speakers_b: "switch.spk_b",
+      },
+    });
+    const promise = oneEvent(editor, "config-changed");
+    editor.valueChanged({
+      detail: {
+        value: {
+          settings_entities: {
+            tone_bypass: "switch.tone_bypass",
+            speakers_a: "switch.spk_a",
+            speakers_b: "switch.spk_b",
+          },
+        },
+      },
+    } as CustomEvent);
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+    expect(newConfig.tone_bypass_entity).toBe("switch.tone_bypass");
+    expect(newConfig.speaker_a_entity).toBe("switch.spk_a");
+    expect(newConfig.speaker_b_entity).toBe("switch.spk_b");
   });
 });
 

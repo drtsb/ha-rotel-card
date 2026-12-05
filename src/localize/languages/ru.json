@@ -43,7 +43,8 @@
     "speakers_a_entity": "Сущность динамиков A",
     "speakers_b_entity": "Сущность динамиков B",
     "dimmer_entity": "Сущность диммера",
-    "tone_bypass_entity": "Сущность обхода тона"
+    "tone_bypass_entity": "Сущность обхода тона",
+    "advanced_entities": "Расширенные сущности"
   },
   "card": {
     "power_off": "Выключить",
