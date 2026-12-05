@@ -496,10 +496,12 @@ describe("rotel-amplifier-card branch coverage", () => {
 });
 
 describe("rotel-amplifier-card remaining branches", () => {
-  it("getStubConfig returns the stub config", () => {
+  it("getStubConfig returns empty entity when no hass provided", () => {
     const stub = RotelAmplifierCard.getStubConfig();
-    expect(stub.entity).toBe("media_player.rotel");
+    expect(stub.entity).toBe("");
     expect(stub.show_name).toBe(true);
+    expect(stub.show_volume).toBe(true);
+    expect(stub.show_inputs).toBe(true);
   });
 
   it("_selectSource clears an existing timer on rapid repeat clicks", async () => {

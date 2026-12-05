@@ -1738,4 +1738,73 @@ describe("rotel-amplifier-card", () => {
       expect(card.shadowRoot?.querySelectorAll(".speaker-btn")?.length).toBe(2);
     });
   });
+
+  describe("getStubConfig", () => {
+    it("returns empty entity when hass is not provided", () => {
+      const config = RotelAmplifierCard.getStubConfig();
+      expect(config.entity).toBe("");
+      expect(config.show_name).toBe(true);
+      expect(config.show_volume).toBe(true);
+      expect(config.show_inputs).toBe(true);
+    });
+
+    it("returns empty entity when hass has no entities or states", () => {
+      const hass = { entities: {}, states: {} } as unknown as HomeAssistant;
+      const config = RotelAmplifierCard.getStubConfig(hass);
+      expect(config.entity).toBe("");
+    });
+
+    it("selects media_player with rotel_control platform from hass.entities", () => {
+      const hass = {
+        entities: {
+          "media_player.rotel_amp": { entity_id: "media_player.rotel_amp", platform: "rotel_control" },
+          "media_player.other": { entity_id: "media_player.other", platform: "other_integration" },
+        },
+        states: {},
+      } as unknown as HomeAssistant;
+      const config = RotelAmplifierCard.getStubConfig(hass);
+      expect(config.entity).toBe("media_player.rotel_amp");
+    });
+
+    it("falls back to media_player containing rotel from hass.states when hass.entities has no match", () => {
+      const hass = {
+        entities: {
+          "media_player.other": { entity_id: "media_player.other", platform: "other_integration" },
+        },
+        states: {
+          "media_player.rotel_living_room": {},
+          "media_player.other_amp": {},
+        },
+      } as unknown as HomeAssistant;
+      const config = RotelAmplifierCard.getStubConfig(hass);
+      expect(config.entity).toBe("media_player.rotel_living_room");
+    });
+
+    it("falls back to first media_player from hass.states when no rotel entities found", () => {
+      const hass = {
+        entities: {
+          "media_player.other": { entity_id: "media_player.other", platform: "other_integration" },
+        },
+        states: {
+          "media_player.first_amp": {},
+          "media_player.second_amp": {},
+        },
+      } as unknown as HomeAssistant;
+      const config = RotelAmplifierCard.getStubConfig(hass);
+      expect(config.entity).toBe("media_player.first_amp");
+    });
+
+    it("prioritizes hass.entities with rotel_control over hass.states rotel media players", () => {
+      const hass = {
+        entities: {
+          "media_player.rotel_from_entities": { entity_id: "media_player.rotel_from_entities", platform: "rotel_control" },
+        },
+        states: {
+          "media_player.rotel_from_states": {},
+        },
+      } as unknown as HomeAssistant;
+      const config = RotelAmplifierCard.getStubConfig(hass);
+      expect(config.entity).toBe("media_player.rotel_from_entities");
+    });
+  });
 });
