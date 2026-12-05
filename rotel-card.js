@@ -872,12 +872,14 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
         if (entityChanged)
             this._clearedFields.clear();
-        // track manually cleared child fields
+        // track manually cleared child fields (only keys present in this update)
         const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"];
         for (const k of childKeys) {
+            if (!(k in value))
+                continue;
             if (value[k] === undefined || value[k] === null || value[k] === "")
                 this._clearedFields.add(k);
-            else if (value[k] !== undefined)
+            else
                 this._clearedFields.delete(k);
         }
         if (entityChanged) {
@@ -1020,7 +1022,14 @@ let RotelCardEditor = class RotelCardEditor extends i {
         // Normalize the config before handing it to <ha-form> so that fields which
         // are undefined in a freshly-added card still show their real default value
         // in selects/toggles instead of appearing empty.
-        const discovered = discoverRelatedEntities(this.hass, this._config.entity);
+        const entity = this._config?.entity;
+        let discovered = {};
+        if (entity) {
+            if (!this._discoveredCache || this._discoveredCache.entity !== entity || this._discoveredCache.hass !== this.hass) {
+                this._discoveredCache = { entity, hass: this.hass, result: discoverRelatedEntities(this.hass, entity) };
+            }
+            discovered = this._discoveredCache.result;
+        }
         const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"];
         const data = {
             ...this._config,

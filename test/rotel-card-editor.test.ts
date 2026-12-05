@@ -478,6 +478,38 @@ describe("rotel-card-editor", () => {
     const newConfig = detail.config as RotelCardConfig;
     expect(newConfig.bass_entity).toBe("number.rotel_bass");
   });
+
+  it("does not add untouched child fields to _clearedFields on unrelated edit", async () => {
+    const editor = await createEditor({ ...CONFIG, entity: "media_player.old" }, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+      "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
+    });
+    editor.valueChanged({ detail: { value: { entity: "media_player.rotel" } } } as CustomEvent);
+    await editor.updateComplete;
+
+    editor.valueChanged({ detail: { value: { theme: "silver" } } } as CustomEvent);
+    await editor.updateComplete;
+
+    expect((editor as any)._clearedFields.has("bass_entity")).toBe(false);
+  });
+
+  it("keeps manually cleared child field out of autofill on unrelated edit", async () => {
+    const editor = await createEditor({ ...CONFIG, entity: "media_player.old" }, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+      "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
+    });
+    editor.valueChanged({ detail: { value: { entity: "media_player.rotel" } } } as CustomEvent);
+    await editor.updateComplete;
+
+    editor.valueChanged({ detail: { value: { bass_entity: "" } } } as CustomEvent);
+    await editor.updateComplete;
+    expect((editor as any)._clearedFields.has("bass_entity")).toBe(true);
+
+    editor.valueChanged({ detail: { value: { theme: "silver" } } } as CustomEvent);
+    await editor.updateComplete;
+
+    expect((editor as any)._clearedFields.has("bass_entity")).toBe(true);
+  });
 });
 
 describe("rotel-amplifier-card getConfigElement", () => {
