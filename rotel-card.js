@@ -752,8 +752,8 @@ const AUTO_DISCOVER_KEYWORDS = {
     balance_entity: ["balance"],
     dimmer_entity: ["dimmer"],
     tone_bypass_entity: ["bypass", "tone_bypass"],
-    speaker_a_entity: ["speaker_a"],
-    speaker_b_entity: ["speaker_b"],
+    speaker_a_entity: ["speaker_a", "speakers_a"],
+    speaker_b_entity: ["speaker_b", "speakers_b"],
 };
 function discoverRelatedEntities(hass, mainEntityId) {
     if (!mainEntityId || !hass)
@@ -775,7 +775,7 @@ function discoverRelatedEntities(hass, mainEntityId) {
                 const domain = String(entityId).split(".")[0];
                 if (domain !== "number" && domain !== "switch" && domain !== "select")
                     continue;
-                const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
+                const text = `${regEntry.translation_key ?? ""} ${regEntry.original_name ?? ""} ${entityId}`.toLowerCase();
                 for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
                     const key = rawKey;
                     if (found[key])
@@ -815,6 +815,7 @@ const INTEGRATION_DOMAIN = "rotel_control";
 let RotelCardEditor = class RotelCardEditor extends i {
     constructor() {
         super(...arguments);
+        this._clearedFields = new Set();
         this.computeLabel = (schema) => {
             if (!this.hass)
                 return schema.name;
@@ -869,6 +870,16 @@ let RotelCardEditor = class RotelCardEditor extends i {
         }
         // Auto-fill related entities when main entity changes
         const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
+        if (entityChanged)
+            this._clearedFields.clear();
+        // track manually cleared child fields
+        const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"];
+        for (const k of childKeys) {
+            if (value[k] === undefined || value[k] === null || value[k] === "")
+                this._clearedFields.add(k);
+            else if (value[k] !== undefined)
+                this._clearedFields.delete(k);
+        }
         if (entityChanged) {
             const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
             Object.assign(newConfig, discovered);
@@ -965,7 +976,6 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const entitySelector = this._getEntitySelector();
         const schema = [
             { name: "entity", selector: entitySelector },
-            { name: "model", selector: { text: {} } },
             {
                 name: "theme",
                 selector: {
@@ -1010,6 +1020,8 @@ let RotelCardEditor = class RotelCardEditor extends i {
         // Normalize the config before handing it to <ha-form> so that fields which
         // are undefined in a freshly-added card still show their real default value
         // in selects/toggles instead of appearing empty.
+        const discovered = discoverRelatedEntities(this.hass, this._config.entity);
+        const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"];
         const data = {
             ...this._config,
             theme: this._config.theme ?? "auto",
@@ -1017,6 +1029,23 @@ let RotelCardEditor = class RotelCardEditor extends i {
             show_settings: this._config.show_settings ?? false,
             hide_volume: this._config.hide_volume ?? false,
         };
+        for (const key of childKeys) {
+            if (this._config[key] === undefined && !this._clearedFields.has(key) && discovered[key]) {
+                data[key] = discovered[key];
+            }
+        }
+        const mapping = {
+            bass_entity: "bass", treble_entity: "treble", balance_entity: "balance",
+            dimmer_entity: "dimmer", tone_bypass_entity: "tone_bypass",
+            speaker_a_entity: "speakers_a", speaker_b_entity: "speakers_b",
+        };
+        const se = { ...(this._config.settings_entities ?? {}) };
+        for (const [topKey, nestedKey] of Object.entries(mapping)) {
+            if (se[nestedKey] === undefined && !this._clearedFields.has(`settings_entities.${nestedKey}`) && discovered[topKey]) {
+                se[nestedKey] = discovered[topKey];
+            }
+        }
+        data.settings_entities = se;
         return b `
       <ha-form
         .hass=${this.hass}

@@ -174,11 +174,10 @@ describe("rotel-card-editor", () => {
     const form = editor.shadowRoot?.querySelector("ha-form");
     expect(form).toBeDefined();
     const schema = (form as any).schema;
-    // Schema should have: entity, model, theme, volume_control, show_settings, hide_volume = 6 items when show_settings is false
-    expect(schema).toHaveLength(6);
+    // Schema should have: entity, theme, volume_control, show_settings, hide_volume = 5 items when show_settings is false
+    expect(schema).toHaveLength(5);
     expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player" } } });
-    expect(schema[1]).toMatchObject({ name: "model", selector: { text: {} } });
-    expect(schema[2]).toMatchObject({
+    expect(schema[1]).toMatchObject({
       name: "theme",
       selector: {
         select: {
@@ -193,7 +192,7 @@ describe("rotel-card-editor", () => {
         },
       },
     });
-    expect(schema[3]).toMatchObject({
+    expect(schema[2]).toMatchObject({
       name: "volume_control",
       selector: {
         select: {
@@ -205,8 +204,8 @@ describe("rotel-card-editor", () => {
         },
       },
     });
-    expect(schema[4]).toMatchObject({ name: "show_settings", selector: { boolean: {} } });
-    expect(schema[5]).toMatchObject({ name: "hide_volume", selector: { boolean: {} } });
+    expect(schema[3]).toMatchObject({ name: "show_settings", selector: { boolean: {} } });
+    expect(schema[4]).toMatchObject({ name: "hide_volume", selector: { boolean: {} } });
   });
 
   it("shows expandable advanced entities section when show_settings is true", async () => {
@@ -214,9 +213,9 @@ describe("rotel-card-editor", () => {
     const form = editor.shadowRoot?.querySelector("ha-form");
     expect(form).toBeDefined();
     const schema = (form as any).schema;
-    // Should have 6 base + 1 expandable section = 7 items
-    expect(schema).toHaveLength(7);
-    const expandable = schema[6];
+    // Should have 5 base + 1 expandable section = 6 items
+    expect(schema).toHaveLength(6);
+    const expandable = schema[5];
     expect(expandable).toMatchObject({
       type: "expandable",
       name: "advanced_entities",

@@ -75,6 +75,7 @@ export class RotelCardEditor extends LitElement {
 
   private _entitiesRef?: EditorHassEntities;
   private _entitySelectorCache?: FormSchemaLeaf["selector"];
+  private _clearedFields = new Set<string>();
 
   public setConfig(config: RotelCardConfig): void {
     // Sync top-level entity fields into settings_entities for UI display
@@ -111,6 +112,13 @@ export class RotelCardEditor extends LitElement {
 
     // Auto-fill related entities when main entity changes
     const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
+    if (entityChanged) this._clearedFields.clear();
+    // track manually cleared child fields
+    const childKeys = ["bass_entity","treble_entity","balance_entity","dimmer_entity","tone_bypass_entity","speaker_a_entity","speaker_b_entity"];
+    for (const k of childKeys) {
+      if (value[k] === undefined || value[k] === null || value[k] === "") this._clearedFields.add(k);
+      else if (value[k] !== undefined) this._clearedFields.delete(k);
+    }
     if (entityChanged) {
       const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
       Object.assign(newConfig, discovered);
@@ -223,7 +231,6 @@ export class RotelCardEditor extends LitElement {
 
     const schema: FormSchema[] = [
       { name: "entity", selector: entitySelector },
-      { name: "model", selector: { text: {} } },
       {
         name: "theme",
         selector: {
@@ -273,6 +280,8 @@ export class RotelCardEditor extends LitElement {
     // Normalize the config before handing it to <ha-form> so that fields which
     // are undefined in a freshly-added card still show their real default value
     // in selects/toggles instead of appearing empty.
+const discovered = discoverRelatedEntities(this.hass, this._config.entity);
+    const childKeys = ["bass_entity","treble_entity","balance_entity","dimmer_entity","tone_bypass_entity","speaker_a_entity","speaker_b_entity"] as const;
     const data: RotelCardConfig = {
       ...this._config,
       theme: this._config.theme ?? "auto",
@@ -280,6 +289,23 @@ export class RotelCardEditor extends LitElement {
       show_settings: this._config.show_settings ?? false,
       hide_volume: this._config.hide_volume ?? false,
     };
+    for (const key of childKeys) {
+      if (this._config[key] === undefined && !this._clearedFields.has(key) && discovered[key]) {
+        (data as any)[key] = discovered[key];
+      }
+    }
+    const mapping: Record<string,string> = {
+      bass_entity: "bass", treble_entity: "treble", balance_entity: "balance",
+      dimmer_entity: "dimmer", tone_bypass_entity: "tone_bypass",
+      speaker_a_entity: "speakers_a", speaker_b_entity: "speakers_b",
+    };
+    const se = { ...(this._config.settings_entities ?? {}) } as Record<string, string | undefined>;
+    for (const [topKey, nestedKey] of Object.entries(mapping)) {
+      if (se[nestedKey] === undefined && !this._clearedFields.has(`settings_entities.${nestedKey}`) && discovered[topKey as keyof typeof discovered]) {
+        se[nestedKey] = discovered[topKey as keyof typeof discovered] as string;
+      }
+    }
+    data.settings_entities = se;
 
     return html`
       <ha-form
