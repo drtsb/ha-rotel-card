@@ -721,7 +721,7 @@ function getLanguage(hass) {
 }
 function localize(hass, namespace, key, params) {
     const lang = getLanguage(hass);
-    const dict = languages[lang] ?? languages[FALLBACK_LANG];
+    const dict = languages[lang];
     const ns = dict[namespace];
     if (!ns)
         return key;
@@ -822,7 +822,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
             { value: "slider", label: t("volume_control_slider") },
         ];
         const schema = [
-            { name: "entity", selector: { entity: { domain: "media_player" } } },
+            { name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } },
             { name: "model", selector: { text: {} } },
             {
                 name: "theme",
@@ -1890,20 +1890,16 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         </div>
       `;
         }
-        if (on) {
-            return b `<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
-        }
-        /* v8 ignore next — unreachable: on===false returns above, on===true returns READY above */
-        return b `<div class="vfd-line2"></div>`;
+        return b `<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
     }
     _renderNumberSetting(label, stateObj, entityId) {
         if (!stateObj || !entityId)
             return b ``;
         const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
         const value = Number(stateObj.state);
-        const min = Number(stateObj.attributes.min) ?? -10;
-        const max = Number(stateObj.attributes.max) ?? 10;
-        const step = Number(stateObj.attributes.step) ?? 1;
+        const min = Number(stateObj.attributes.min ?? -10);
+        const max = Number(stateObj.attributes.max ?? 10);
+        const step = Number(stateObj.attributes.step ?? 1);
         const unavailLabel = localize(this.hass, "card", "unavailable");
         return b `
       <div class="setting-item ${unavailable ? "unavailable" : ""}">

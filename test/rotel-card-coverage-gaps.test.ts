@@ -924,6 +924,31 @@ describe("rotel-amplifier-card statement coverage completion", () => {
   });
 });
 
+describe("rotel-amplifier-card unavailable setting states", () => {
+  it("renders a switch setting as unavailable when the switch entity state is unavailable", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+      { speakers_a: "unavailable" },
+    );
+    const item = queryOptional(card, ".setting-item.switch-item.unavailable");
+    expect(item).not.toBeNull();
+    const sw = item!.querySelector("ha-switch");
+    expect(sw).not.toBeNull();
+    expect((sw as HTMLElement).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("renders a select setting as unavailable when the select entity state is unavailable", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "unavailable" } },
+    );
+    const item = queryOptional(card, ".setting-item.unavailable");
+    expect(item).not.toBeNull();
+    const value = item!.querySelector(".setting-value");
+    expect(value?.textContent?.trim()).toBe("—");
+  });
+});
+
 function queryAll<T extends Element = Element>(card: RotelAmplifierCard, selector: string): NodeListOf<T> {
   const els = shadow(card).querySelectorAll<T>(selector);
   if (!els.length) throw new Error(`Elements not found: ${selector}`);

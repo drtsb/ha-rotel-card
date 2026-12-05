@@ -57,6 +57,13 @@ describe("rotel-card-editor", () => {
     expect(customElements.get("rotel-card-editor")).toBe(RotelCardEditor);
   });
 
+  it("filters entity selector to rotel integration", async () => {
+    const editor = await createEditor();
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const schema = (form as any).schema;
+    expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } });
+  });
+
   it("renders ha-form with media_player entity selector and theme dropdown", async () => {
     const editor = await createEditor();
     const form = editor.shadowRoot?.querySelector("ha-form");
@@ -64,7 +71,7 @@ describe("rotel-card-editor", () => {
     const schema = (form as any).schema;
     // Schema should have: entity, model, theme, volume_control, show_settings, hide_volume = 6 items when show_settings is false
     expect(schema).toHaveLength(6);
-    expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player" } } });
+    expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } });
     expect(schema[1]).toMatchObject({ name: "model", selector: { text: {} } });
     expect(schema[2]).toMatchObject({
       name: "theme",

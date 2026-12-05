@@ -35,7 +35,7 @@ interface RotelCardConfig {
 interface FormSchemaLeaf {
   name: string;
   selector:
-    | { entity: { domain: string } }
+    | { entity: { domain: string; integration?: string } }
     | { text: {} }
     | { boolean: {} }
     | { select: { options: { value: string; label: string }[]; mode: string } };
@@ -142,7 +142,7 @@ export class RotelCardEditor extends LitElement {
     ];
 
     const schema: FormSchema[] = [
-      { name: "entity", selector: { entity: { domain: "media_player" } } },
+      { name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } },
       { name: "model", selector: { text: {} } },
       {
         name: "theme",
