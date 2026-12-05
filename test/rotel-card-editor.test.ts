@@ -28,13 +28,16 @@ interface RotelCardConfig {
 }
 
 const CONFIG = { type: "custom:rotel-card", entity: "media_player.rotel" };
+const INTEGRATION_DOMAIN = "rotel_control";
 
-const hass = {} as unknown as any;
+function createHass(entities: Record<string, any> = {}) {
+  return { entities } as unknown as any;
+}
 
-async function createEditor(config: Record<string, unknown> = CONFIG) {
+async function createEditor(config: Record<string, unknown> = CONFIG, hassEntities: Record<string, any> = {}) {
   const editor = new RotelCardEditor() as RotelCardEditor;
   editor.setConfig(config as never);
-  editor.hass = hass;
+  editor.hass = createHass(hassEntities);
   await fixture(html`${editor}`);
   await editor.updateComplete;
   return editor;
@@ -57,11 +60,66 @@ describe("rotel-card-editor", () => {
     expect(customElements.get("rotel-card-editor")).toBe(RotelCardEditor);
   });
 
-  it("filters entity selector to rotel integration", async () => {
-    const editor = await createEditor();
-    const form = editor.shadowRoot?.querySelector("ha-form");
-    const schema = (form as any).schema;
-    expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } });
+  describe("entity selector integration filter", () => {
+    it("uses integration filter when rotel_control entities exist", async () => {
+      const editor = await createEditor(CONFIG, {
+        "media_player.rotel_amp": { entity_id: "media_player.rotel_amp", platform: INTEGRATION_DOMAIN },
+      });
+      const form = editor.shadowRoot?.querySelector("ha-form");
+      const schema = (form as any).schema;
+      expect(schema[0]).toMatchObject({
+        name: "entity",
+        selector: { entity: { domain: "media_player", integration: INTEGRATION_DOMAIN } },
+      });
+    });
+
+    it("falls back to domain-only filter when no rotel_control entities exist", async () => {
+      const editor = await createEditor(CONFIG, {
+        "media_player.other": { entity_id: "media_player.other", platform: "other_integration" },
+      });
+      const form = editor.shadowRoot?.querySelector("ha-form");
+      const schema = (form as any).schema;
+      expect(schema[0]).toMatchObject({
+        name: "entity",
+        selector: { entity: { domain: "media_player" } },
+      });
+    });
+
+    it("falls back to domain-only filter when rotel_control has no media_player entities", async () => {
+      const editor = await createEditor(CONFIG, {
+        "switch.rotel_power": { entity_id: "switch.rotel_power", platform: INTEGRATION_DOMAIN },
+      });
+      const form = editor.shadowRoot?.querySelector("ha-form");
+      const schema = (form as any).schema;
+      expect(schema[0]).toMatchObject({
+        name: "entity",
+        selector: { entity: { domain: "media_player" } },
+      });
+    });
+
+    it("falls back to domain-only filter when hass.entities is empty", async () => {
+      const editor = await createEditor(CONFIG, {});
+      const form = editor.shadowRoot?.querySelector("ha-form");
+      const schema = (form as any).schema;
+      expect(schema[0]).toMatchObject({
+        name: "entity",
+        selector: { entity: { domain: "media_player" } },
+      });
+    });
+
+    it("falls back to domain-only filter when hass.entities is undefined", async () => {
+      const editor = new RotelCardEditor() as RotelCardEditor;
+      editor.setConfig(CONFIG as never);
+      editor.hass = { entities: undefined } as unknown as any;
+      await fixture(html`${editor}`);
+      await editor.updateComplete;
+      const form = editor.shadowRoot?.querySelector("ha-form");
+      const schema = (form as any).schema;
+      expect(schema[0]).toMatchObject({
+        name: "entity",
+        selector: { entity: { domain: "media_player" } },
+      });
+    });
   });
 
   it("renders ha-form with media_player entity selector and theme dropdown", async () => {
@@ -71,7 +129,7 @@ describe("rotel-card-editor", () => {
     const schema = (form as any).schema;
     // Schema should have: entity, model, theme, volume_control, show_settings, hide_volume = 6 items when show_settings is false
     expect(schema).toHaveLength(6);
-    expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } });
+    expect(schema[0]).toMatchObject({ name: "entity", selector: { entity: { domain: "media_player" } } });
     expect(schema[1]).toMatchObject({ name: "model", selector: { text: {} } });
     expect(schema[2]).toMatchObject({
       name: "theme",
@@ -231,7 +289,7 @@ describe("rotel-card-editor", () => {
 
   it("does not dispatch config-changed when config is not set", async () => {
     const editor = new RotelCardEditor() as RotelCardEditor;
-    editor.hass = hass;
+    editor.hass = createHass();
     const spy = vi.fn();
     editor.addEventListener("config-changed", spy);
     editor.valueChanged({ detail: { value: { model: "X" } } } as CustomEvent);
@@ -285,7 +343,7 @@ describe("rotel-card-editor", () => {
 
   it("render returns empty template when config is not set", () => {
     const editor = new RotelCardEditor() as RotelCardEditor;
-    editor.hass = hass;
+    editor.hass = createHass();
     const result = (editor as any).render();
     expect(result).toBeDefined();
   });

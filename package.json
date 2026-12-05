@@ -1,6 +1,6 @@
 {
   "name": "ha-rotel-card",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "private": true,
   "description": "Custom Lovelace card for Rotel amplifiers via ha-rotel integration",
   "keywords": [
