@@ -3,6 +3,8 @@ import { customElement, property, state } from "lit/decorators.js";
 import { fireEvent } from "custom-card-helpers";
 import { localize } from "./localize/localize";
 
+const INTEGRATION_DOMAIN = "rotel_control";
+
 type ThemePreset = "silver" | "black" | "champagne" | "minimal";
 type VolumeControl = "slider" | "knob";
 
@@ -54,10 +56,20 @@ interface FormSchemaExpandable {
 
 type FormSchema = FormSchemaLeaf | FormSchemaExpandable;
 
+interface EntityRegistryDisplayEntryLike {
+  entity_id?: string;
+  platform?: string;
+}
+
+type EditorHassEntities = Record<string, EntityRegistryDisplayEntryLike>;
+
 @customElement("rotel-card-editor")
 export class RotelCardEditor extends LitElement {
   @property({ attribute: false }) public hass: any;
   @state() private _config?: RotelCardConfig;
+
+  private _entitiesRef?: EditorHassEntities;
+  private _entitySelectorCache?: FormSchemaLeaf["selector"];
 
   public setConfig(config: RotelCardConfig): void {
     // Sync top-level entity fields into settings_entities for UI display
@@ -123,6 +135,23 @@ export class RotelCardEditor extends LitElement {
     return translation !== helperKey ? translation : undefined;
   };
 
+  private _getEntitySelector(): FormSchemaLeaf["selector"] {
+    const entities = (this.hass as { entities?: EditorHassEntities } | undefined)?.entities;
+    if (entities === this._entitiesRef && this._entitySelectorCache) {
+      return this._entitySelectorCache;
+    }
+    this._entitiesRef = entities;
+    const hasRotelEntities = entities
+      ? Object.values(entities).some(
+          (e) => e?.entity_id?.startsWith("media_player.") && e?.platform === INTEGRATION_DOMAIN
+        )
+      : false;
+    this._entitySelectorCache = hasRotelEntities
+      ? { entity: { domain: "media_player", integration: INTEGRATION_DOMAIN } }
+      : { entity: { domain: "media_player" } };
+    return this._entitySelectorCache;
+  }
+
   protected render() {
     if (!this._config || !this.hass) return html``;
 
@@ -141,8 +170,10 @@ export class RotelCardEditor extends LitElement {
       { value: "slider", label: t("volume_control_slider") },
     ];
 
+    const entitySelector = this._getEntitySelector();
+
     const schema: FormSchema[] = [
-      { name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } },
+      { name: "entity", selector: entitySelector },
       { name: "model", selector: { text: {} } },
       {
         name: "theme",

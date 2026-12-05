@@ -733,6 +733,7 @@ function localize(hass, namespace, key, params) {
     return translation;
 }
 
+const INTEGRATION_DOMAIN = "rotel_control";
 let RotelCardEditor = class RotelCardEditor extends i {
     constructor() {
         super(...arguments);
@@ -803,6 +804,20 @@ let RotelCardEditor = class RotelCardEditor extends i {
         }
         ne(this, "config-changed", { config: newConfig });
     }
+    _getEntitySelector() {
+        const entities = this.hass?.entities;
+        if (entities === this._entitiesRef && this._entitySelectorCache) {
+            return this._entitySelectorCache;
+        }
+        this._entitiesRef = entities;
+        const hasRotelEntities = entities
+            ? Object.values(entities).some((e) => e?.entity_id?.startsWith("media_player.") && e?.platform === INTEGRATION_DOMAIN)
+            : false;
+        this._entitySelectorCache = hasRotelEntities
+            ? { entity: { domain: "media_player", integration: INTEGRATION_DOMAIN } }
+            : { entity: { domain: "media_player" } };
+        return this._entitySelectorCache;
+    }
     render() {
         if (!this._config || !this.hass)
             return b ``;
@@ -818,8 +833,9 @@ let RotelCardEditor = class RotelCardEditor extends i {
             { value: "knob", label: t("volume_control_knob") },
             { value: "slider", label: t("volume_control_slider") },
         ];
+        const entitySelector = this._getEntitySelector();
         const schema = [
-            { name: "entity", selector: { entity: { domain: "media_player", integration: "rotel" } } },
+            { name: "entity", selector: entitySelector },
             { name: "model", selector: { text: {} } },
             {
                 name: "theme",
