@@ -69,17 +69,6 @@ interface AutoDiscoveredEntities {
   speaker_b_entity?: string;
 }
 
-/** Keywords matched against translation_key or entity_id for each entity role. */
-const AUTO_DISCOVER_KEYWORDS: Record<keyof AutoDiscoveredEntities, string[]> = {
-  bass_entity: ["bass"],
-  treble_entity: ["treble"],
-  balance_entity: ["balance"],
-  dimmer_entity: ["dimmer"],
-  tone_bypass_entity: ["bypass", "tone_bypass"],
-  speaker_a_entity: ["speaker_a"],
-  speaker_b_entity: ["speaker_b"],
-};
-
 const FIXED_VOLUME_ATTRIBUTES = [
   "fixed_volume",
   "fixedVolume",
