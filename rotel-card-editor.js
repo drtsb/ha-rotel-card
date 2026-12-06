@@ -731,7 +731,7 @@ function getLanguage(hass) {
 }
 function localize(hass, namespace, key, params) {
     const lang = getLanguage(hass);
-    const dict = languages[lang] ?? languages[FALLBACK_LANG];
+    const dict = languages[lang];
     const ns = dict[namespace];
     if (!ns)
         return key;
@@ -749,8 +749,8 @@ const AUTO_DISCOVER_KEYWORDS = {
     balance_entity: ["balance"],
     dimmer_entity: ["dimmer"],
     tone_bypass_entity: ["bypass", "tone_bypass"],
-    speaker_a_entity: ["speaker_a"],
-    speaker_b_entity: ["speaker_b"],
+    speaker_a_entity: ["speaker_a", "speakers_a"],
+    speaker_b_entity: ["speaker_b", "speakers_b"],
 };
 function discoverRelatedEntities(hass, mainEntityId) {
     if (!mainEntityId || !hass)
@@ -772,12 +772,21 @@ function discoverRelatedEntities(hass, mainEntityId) {
                 const domain = String(entityId).split(".")[0];
                 if (domain !== "number" && domain !== "switch" && domain !== "select")
                     continue;
-                const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
+                const translationKey = (regEntry.translation_key ?? "").toLowerCase();
+                const originalName = (regEntry.original_name ?? "").toLowerCase();
+                const entityIdLower = entityId.toLowerCase();
                 for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
                     const key = rawKey;
                     if (found[key])
                         continue;
-                    if (keywords.some((kw) => text.includes(kw))) {
+                    // All fields use case-insensitive substring match for consistency
+                    const match = keywords.some((kw) => {
+                        const kwLower = kw.toLowerCase();
+                        return translationKey.includes(kwLower) ||
+                            originalName.includes(kwLower) ||
+                            entityIdLower.includes(kwLower);
+                    });
+                    if (match) {
                         found[key] = entityId;
                         break;
                     }
@@ -790,19 +799,22 @@ function discoverRelatedEntities(hass, mainEntityId) {
         return {};
     const prefix = mainEntityId.replace(/^media_player\./, "");
     const candidates = {
-        bass_entity: `number.${prefix}_bass`,
-        treble_entity: `number.${prefix}_treble`,
-        balance_entity: `number.${prefix}_balance`,
-        dimmer_entity: `select.${prefix}_dimmer`,
-        tone_bypass_entity: `switch.${prefix}_tone_bypass`,
-        speaker_a_entity: `switch.${prefix}_speaker_a`,
-        speaker_b_entity: `switch.${prefix}_speaker_b`,
+        bass_entity: [`number.${prefix}_bass`],
+        treble_entity: [`number.${prefix}_treble`],
+        balance_entity: [`number.${prefix}_balance`],
+        dimmer_entity: [`select.${prefix}_dimmer`],
+        tone_bypass_entity: [`switch.${prefix}_tone_bypass`],
+        speaker_a_entity: [`switch.${prefix}_speaker_a`, `switch.${prefix}_speakers_a`],
+        speaker_b_entity: [`switch.${prefix}_speaker_b`, `switch.${prefix}_speakers_b`],
     };
     const found = {};
-    for (const [key, entityId] of Object.entries(candidates)) {
-        const state = hass.states[entityId];
-        if (state && state.state !== "unavailable" && state.state !== "unknown") {
-            found[key] = entityId;
+    for (const [key, entityIds] of Object.entries(candidates)) {
+        for (const entityId of entityIds) {
+            const state = hass.states[entityId];
+            if (state && state.state !== "unavailable" && state.state !== "unknown") {
+                found[key] = entityId;
+                break;
+            }
         }
     }
     return found;
@@ -812,6 +824,7 @@ const INTEGRATION_DOMAIN = "rotel_control";
 let RotelCardEditor = class RotelCardEditor extends i {
     constructor() {
         super(...arguments);
+        this._discoveredEntities = {};
         this.computeLabel = (schema) => {
             if (!this.hass)
                 return schema.name;
@@ -836,22 +849,113 @@ let RotelCardEditor = class RotelCardEditor extends i {
         // Sync top-level entity fields into settings_entities for UI display
         // (card reads top-level first, but editor only shows settings_entities)
         const syncedConfig = { ...config };
-        if (config.bass_entity && !syncedConfig.settings_entities?.bass) {
+        if (config.bass_entity !== undefined && !syncedConfig.settings_entities?.bass) {
             syncedConfig.settings_entities = { ...syncedConfig.settings_entities, bass: config.bass_entity };
         }
-        if (config.treble_entity && !syncedConfig.settings_entities?.treble) {
+        if (config.treble_entity !== undefined && !syncedConfig.settings_entities?.treble) {
             syncedConfig.settings_entities = { ...syncedConfig.settings_entities, treble: config.treble_entity };
         }
-        if (config.tone_bypass_entity && !syncedConfig.settings_entities?.tone_bypass) {
+        if (config.tone_bypass_entity !== undefined && !syncedConfig.settings_entities?.tone_bypass) {
             syncedConfig.settings_entities = { ...syncedConfig.settings_entities, tone_bypass: config.tone_bypass_entity };
         }
-        if (config.speaker_a_entity && !syncedConfig.settings_entities?.speakers_a) {
+        if (config.speaker_a_entity !== undefined && !syncedConfig.settings_entities?.speakers_a) {
             syncedConfig.settings_entities = { ...syncedConfig.settings_entities, speakers_a: config.speaker_a_entity };
         }
-        if (config.speaker_b_entity && !syncedConfig.settings_entities?.speakers_b) {
+        if (config.speaker_b_entity !== undefined && !syncedConfig.settings_entities?.speakers_b) {
             syncedConfig.settings_entities = { ...syncedConfig.settings_entities, speakers_b: config.speaker_b_entity };
         }
         this._config = syncedConfig;
+        this._updateDiscoveredEntities();
+    }
+    _updateDiscoveredEntities() {
+        const entity = this._config?.entity;
+        if (entity && this.hass) {
+            this._discoveredEntities = discoverRelatedEntities(this.hass, entity);
+        }
+        else {
+            this._discoveredEntities = {};
+        }
+    }
+    willUpdate(changedProperties) {
+        if (changedProperties.has("_config")) {
+            const oldConfig = changedProperties.get("_config");
+            if (oldConfig?.entity !== this._config?.entity) {
+                this._updateDiscoveredEntities();
+            }
+        }
+        if (changedProperties.has("hass")) {
+            // The entity registry can populate after the editor is first opened, so
+            // refresh auto-discovered entities whenever hass.entities identity changes.
+            const oldHass = changedProperties.get("hass");
+            const newHass = this.hass;
+            if (oldHass?.entities !== newHass?.entities) {
+                this._updateDiscoveredEntities();
+            }
+        }
+    }
+    /**
+     * Apply auto-discovered entities to a config object.
+     * Only fills in top-level fields and settings_entities that are currently undefined.
+     */
+    _applyDiscoveredToConfig(config, discovered) {
+        const result = { ...config };
+        const childKeys = [
+            "bass_entity", "treble_entity", "balance_entity",
+            "dimmer_entity", "tone_bypass_entity",
+            "speaker_a_entity", "speaker_b_entity",
+        ];
+        // Auto-fill top-level fields that are undefined
+        for (const key of childKeys) {
+            if (result[key] === undefined && discovered[key]) {
+                result[key] = discovered[key];
+            }
+        }
+        // Sync to settings_entities (only for fields that were auto-filled or already set)
+        const synced = { ...(result.settings_entities ?? {}) };
+        const mapping = {
+            bass_entity: "bass", treble_entity: "treble", balance_entity: "balance",
+            dimmer_entity: "dimmer", tone_bypass_entity: "tone_bypass",
+            speaker_a_entity: "speakers_a", speaker_b_entity: "speakers_b",
+        };
+        for (const [topKey, nestedKey] of Object.entries(mapping)) {
+            if (synced[nestedKey] === undefined && discovered[topKey]) {
+                synced[nestedKey] = discovered[topKey];
+            }
+        }
+        result.settings_entities = synced;
+        return result;
+    }
+    /**
+     * Remove values that were auto-discovered for the PREVIOUS main entity so a
+     * fresh discovery can replace them. User-customized values (which differ from
+     * the old auto-discovered ones) are preserved.
+     */
+    _clearAutoDiscovered(config, old) {
+        const nestedToTop = {
+            bass: "bass_entity",
+            treble: "treble_entity",
+            balance: "balance_entity",
+            dimmer: "dimmer_entity",
+            tone_bypass: "tone_bypass_entity",
+            speakers_a: "speaker_a_entity",
+            speakers_b: "speaker_b_entity",
+        };
+        if (config.settings_entities) {
+            const cloned = { ...config.settings_entities };
+            for (const [nestedKey, topKey] of Object.entries(nestedToTop)) {
+                const oldVal = old[topKey];
+                if (oldVal && cloned[nestedKey] === oldVal) {
+                    delete cloned[nestedKey];
+                }
+            }
+            config.settings_entities = cloned;
+        }
+        for (const topKey of Object.values(nestedToTop)) {
+            const oldVal = old[topKey];
+            if (oldVal && config[topKey] === oldVal) {
+                config[topKey] = undefined;
+            }
+        }
     }
     valueChanged(ev) {
         if (!this._config)
@@ -859,46 +963,37 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const value = ev.detail?.value;
         if (!value)
             return;
-        // Deep merge for settings_entities to preserve other nested fields
+        // Deep merge: preserve settings_entities and other nested objects
         const newConfig = { ...this._config, ...value };
-        if (value.settings_entities && this._config.settings_entities) {
-            newConfig.settings_entities = { ...this._config.settings_entities, ...value.settings_entities };
+        if (this._config.settings_entities || value.settings_entities) {
+            newConfig.settings_entities = { ...(this._config.settings_entities ?? {}), ...(value.settings_entities ?? {}) };
         }
         // Auto-fill related entities when main entity changes
         const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
         if (entityChanged) {
             const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
-            Object.assign(newConfig, discovered);
-            // sync to settings_entities
-            const synced = { ...(newConfig.settings_entities ?? {}) };
-            if (discovered.bass_entity)
-                synced.bass = discovered.bass_entity;
-            if (discovered.treble_entity)
-                synced.treble = discovered.treble_entity;
-            if (discovered.balance_entity)
-                synced.balance = discovered.balance_entity;
-            if (discovered.dimmer_entity)
-                synced.dimmer = discovered.dimmer_entity;
-            if (discovered.tone_bypass_entity)
-                synced.tone_bypass = discovered.tone_bypass_entity;
-            if (discovered.speaker_a_entity)
-                synced.speakers_a = discovered.speaker_a_entity;
-            if (discovered.speaker_b_entity)
-                synced.speakers_b = discovered.speaker_b_entity;
-            newConfig.settings_entities = synced;
+            // Drop values auto-filled for the previous entity so the new discovery wins,
+            // while keeping user-customized overrides intact.
+            this._clearAutoDiscovered(newConfig, this._discoveredEntities);
+            Object.assign(newConfig, this._applyDiscoveredToConfig(newConfig, discovered));
+            // Keep _discoveredEntities in sync so the next entity change clears the right values
+            // even if setConfig is not called immediately.
+            this._discoveredEntities = discovered;
         }
         // Sync nested settings_entities back to top-level fields for backward compatibility
+        // Normalize empty/whitespace strings to undefined so card's nullish coalescing works correctly
         if (newConfig.settings_entities) {
-            if (newConfig.settings_entities.bass)
-                newConfig.bass_entity = newConfig.settings_entities.bass;
-            if (newConfig.settings_entities.treble)
-                newConfig.treble_entity = newConfig.settings_entities.treble;
-            if (newConfig.settings_entities.tone_bypass)
-                newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass;
-            if (newConfig.settings_entities.speakers_a)
-                newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a;
-            if (newConfig.settings_entities.speakers_b)
-                newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b;
+            const normalize = (val) => val == null || String(val).trim() === "" ? undefined : val;
+            if (newConfig.settings_entities.bass !== undefined)
+                newConfig.bass_entity = normalize(newConfig.settings_entities.bass);
+            if (newConfig.settings_entities.treble !== undefined)
+                newConfig.treble_entity = normalize(newConfig.settings_entities.treble);
+            if (newConfig.settings_entities.tone_bypass !== undefined)
+                newConfig.tone_bypass_entity = normalize(newConfig.settings_entities.tone_bypass);
+            if (newConfig.settings_entities.speakers_a !== undefined)
+                newConfig.speaker_a_entity = normalize(newConfig.settings_entities.speakers_a);
+            if (newConfig.settings_entities.speakers_b !== undefined)
+                newConfig.speaker_b_entity = normalize(newConfig.settings_entities.speakers_b);
         }
         ne(this, "config-changed", { config: newConfig });
     }
@@ -962,7 +1057,6 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const entitySelector = this._getEntitySelector();
         const schema = [
             { name: "entity", selector: entitySelector },
-            { name: "model", selector: { text: {} } },
             {
                 name: "theme",
                 selector: {
@@ -1007,13 +1101,13 @@ let RotelCardEditor = class RotelCardEditor extends i {
         // Normalize the config before handing it to <ha-form> so that fields which
         // are undefined in a freshly-added card still show their real default value
         // in selects/toggles instead of appearing empty.
-        const data = {
+        const data = this._applyDiscoveredToConfig({
             ...this._config,
             theme: this._config.theme ?? "auto",
             volume_control: this._config.volume_control ?? "knob",
             show_settings: this._config.show_settings ?? false,
             hide_volume: this._config.hide_volume ?? false,
-        };
+        }, this._discoveredEntities);
         return b `
       <ha-form
         .hass=${this.hass}
@@ -1040,6 +1134,9 @@ __decorate([
 __decorate([
     r$1()
 ], RotelCardEditor.prototype, "_config", void 0);
+__decorate([
+    r$1()
+], RotelCardEditor.prototype, "_discoveredEntities", void 0);
 RotelCardEditor = __decorate([
     t$1("rotel-card-editor")
 ], RotelCardEditor);

@@ -14,8 +14,8 @@ const AUTO_DISCOVER_KEYWORDS: Record<keyof AutoDiscoveredEntities, string[]> = {
   balance_entity: ["balance"],
   dimmer_entity: ["dimmer"],
   tone_bypass_entity: ["bypass", "tone_bypass"],
-  speaker_a_entity: ["speaker_a"],
-  speaker_b_entity: ["speaker_b"],
+  speaker_a_entity: ["speaker_a", "speakers_a"],
+  speaker_b_entity: ["speaker_b", "speakers_b"],
 };
 
 export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDiscoveredEntities {
@@ -31,15 +31,24 @@ export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDi
       const found: Partial<AutoDiscoveredEntities> = {};
       for (const [entityId, entry] of Object.entries(entities)) {
         if (!entry || typeof entry !== "object") continue;
-        const regEntry = entry as { device_id?: unknown; translation_key?: string };
+        const regEntry = entry as { device_id?: unknown; translation_key?: string; original_name?: string };
         if (regEntry.device_id !== deviceId) continue;
         const domain = String(entityId).split(".")[0];
         if (domain !== "number" && domain !== "switch" && domain !== "select") continue;
-        const text = `${regEntry.translation_key ?? ""} ${entityId}`.toLowerCase();
+        const translationKey = (regEntry.translation_key ?? "").toLowerCase();
+        const originalName = (regEntry.original_name ?? "").toLowerCase();
+        const entityIdLower = entityId.toLowerCase();
         for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
           const key = rawKey as keyof AutoDiscoveredEntities;
           if (found[key]) continue;
-          if (keywords.some((kw) => text.includes(kw))) {
+          // All fields use case-insensitive substring match for consistency
+          const match = keywords.some((kw) => {
+            const kwLower = kw.toLowerCase();
+            return translationKey.includes(kwLower) ||
+              originalName.includes(kwLower) ||
+              entityIdLower.includes(kwLower);
+          });
+          if (match) {
             found[key] = entityId;
             break;
           }
@@ -50,20 +59,23 @@ export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDi
   }
   if (!hass?.states) return {};
   const prefix = mainEntityId.replace(/^media_player\./, "");
-  const candidates: Record<string, string> = {
-    bass_entity: `number.${prefix}_bass`,
-    treble_entity: `number.${prefix}_treble`,
-    balance_entity: `number.${prefix}_balance`,
-    dimmer_entity: `select.${prefix}_dimmer`,
-    tone_bypass_entity: `switch.${prefix}_tone_bypass`,
-    speaker_a_entity: `switch.${prefix}_speaker_a`,
-    speaker_b_entity: `switch.${prefix}_speaker_b`,
+  const candidates: Record<string, string[]> = {
+    bass_entity: [`number.${prefix}_bass`],
+    treble_entity: [`number.${prefix}_treble`],
+    balance_entity: [`number.${prefix}_balance`],
+    dimmer_entity: [`select.${prefix}_dimmer`],
+    tone_bypass_entity: [`switch.${prefix}_tone_bypass`],
+    speaker_a_entity: [`switch.${prefix}_speaker_a`, `switch.${prefix}_speakers_a`],
+    speaker_b_entity: [`switch.${prefix}_speaker_b`, `switch.${prefix}_speakers_b`],
   };
   const found: Record<string, string> = {};
-  for (const [key, entityId] of Object.entries(candidates)) {
-    const state = hass.states[entityId];
-    if (state && state.state !== "unavailable" && state.state !== "unknown") {
-      found[key] = entityId;
+  for (const [key, entityIds] of Object.entries(candidates)) {
+    for (const entityId of entityIds) {
+      const state = hass.states[entityId];
+      if (state && state.state !== "unavailable" && state.state !== "unknown") {
+        found[key] = entityId;
+        break;
+      }
     }
   }
   return found as AutoDiscoveredEntities;

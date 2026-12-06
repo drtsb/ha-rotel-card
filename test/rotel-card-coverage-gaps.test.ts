@@ -504,6 +504,12 @@ describe("rotel-amplifier-card remaining branches", () => {
     expect(stub.show_inputs).toBe(true);
   });
 
+  it("getStubConfig handles undefined hass.entities (line 179)", () => {
+    const hass = { entities: undefined, states: {} } as unknown as HomeAssistant;
+    const config = RotelAmplifierCard.getStubConfig(hass);
+    expect(config.entity).toBe("");
+  });
+
   it("_selectSource clears an existing timer on rapid repeat clicks", async () => {
     vi.useFakeTimers();
     const { card, callService } = await createCard({ source: "CD" });
@@ -736,6 +742,15 @@ describe("rotel-amplifier-card fixed-volume detection branches", () => {
     expect(card._volumePreview).toBeNull();
   });
 
+  it("_isOn returns false when _entity is undefined (line 331)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    // @ts-ignore
+    card.hass = { states: {} } as unknown as HomeAssistant;
+    // @ts-ignore
+    expect(card._isOn).toBe(false);
+  });
+
   it("render returns an empty template when config is not set", () => {
     const card = new RotelAmplifierCard() as RotelAmplifierCard;
     // @ts-ignore - accessing protected method for test
@@ -901,6 +916,19 @@ describe("rotel-amplifier-card statement coverage completion", () => {
     expect(card._toneKnobPointerState.size).toBe(0);
   });
 
+  it("_onToneKnobPointerDown handles null currentTarget (line 999)", async () => {
+    const { card } = await createCard({}, { volume_level: 0.5 });
+    // Create a pointer event with null currentTarget
+    const evt = new PointerEvent("pointerdown", { bubbles: true, cancelable: true, clientY: 100 });
+    Object.defineProperty(evt, "currentTarget", { value: null, configurable: true });
+    // @ts-ignore
+    expect(() => card._onToneKnobPointerDown(evt, BASS_ENTITY, 0)).not.toThrow();
+    // @ts-ignore
+    expect(card._toneKnobPointerState.size).toBe(1);
+    // @ts-ignore
+    card._toneKnobPointerState.clear();
+  });
+
   it("_onToneKnobPointerMove returns early when startY is 0 (line 960)", async () => {
     const { card } = await createCard({}, { volume_level: 0.5 });
     // @ts-ignore
@@ -918,11 +946,144 @@ describe("rotel-amplifier-card statement coverage completion", () => {
     expect(callService).not.toHaveBeenCalled();
   });
 
+  it("_onToneKnobWheel falls back to step=1 when entity attributes.step is undefined (line 1048)", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: 0 } },
+    );
+    // Remove step attribute to trigger the fallback
+    const bassState = hass.states[BASS_ENTITY] as any;
+    delete bassState.attributes.step;
+    card.hass = { ...hass } as HomeAssistant;
+    await card.updateComplete;
+
+    const knob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+    expect(knob).toBeDefined();
+    knob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenCalledWith("number", "set_value", {
+      entity_id: BASS_ENTITY,
+      value: 1,
+    });
+    vi.useRealTimers();
+  });
+
   it("_onToneKnobKeyDown returns early without an entityId (line 1006)", async () => {
     const { card, callService } = await createCard({}, { volume_level: 0.5 });
     // @ts-ignore
     card._onToneKnobKeyDown(new KeyboardEvent("keydown", { key: "ArrowUp" }), "", 0);
     expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("_onToneKnobKeyDown falls back to step=1 when entity attributes.step is undefined (line 1077)", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: 0 } },
+    );
+    // Remove step attribute to trigger the fallback
+    const bassState = hass.states[BASS_ENTITY] as any;
+    delete bassState.attributes.step;
+    card.hass = { ...hass } as HomeAssistant;
+    await card.updateComplete;
+
+    const knob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+    expect(knob).toBeDefined();
+    knob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenCalledWith("number", "set_value", {
+      entity_id: BASS_ENTITY,
+      value: 1,
+    });
+    vi.useRealTimers();
+  });
+});
+
+describe("rotel-amplifier-card tone bypass button branches", () => {
+  it("renders tone bypass button with active class when tone bypass is on (line 900)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+      { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "on" },
+    );
+    const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn");
+    expect(bypassBtn?.classList.contains("active")).toBe(true);
+  });
+
+  it("renders tone bypass button without active class when tone bypass is off (line 900)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+      { bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "off" },
+    );
+    const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn");
+    expect(bypassBtn?.classList.contains("active")).toBe(false);
+  });
+
+  it("renders tone bypass button with disabled class when amp is off (line 900)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+      { state: "off", bass: { state: 0 }, treble: { state: 0 }, tone_bypass: "off" },
+    );
+    const bypassBtn = card.shadowRoot?.querySelector(".tone-bypass-btn");
+    expect(bypassBtn?.classList.contains("disabled")).toBe(true);
+  });
+});
+
+describe("rotel-amplifier-card speaker button branches", () => {
+  it("renders speaker A button with active class when speaker A is on (line 785)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+      { speakers_a: "on" },
+    );
+    const speakerABtn = card.shadowRoot?.querySelector(".speaker-btn");
+    expect(speakerABtn?.classList.contains("active")).toBe(true);
+  });
+
+  it("renders speaker A button without active class when speaker A is off (line 785)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+      { speakers_a: "off" },
+    );
+    const speakerABtn = card.shadowRoot?.querySelector(".speaker-btn");
+    expect(speakerABtn?.classList.contains("active")).toBe(false);
+  });
+
+  it("renders speaker A button with disabled class when amp is off (line 785)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+      { state: "off", speakers_a: "on" },
+    );
+    const speakerABtn = card.shadowRoot?.querySelector(".speaker-btn");
+    expect(speakerABtn?.classList.contains("disabled")).toBe(true);
+  });
+
+  it("renders speaker B button with active class when speaker B is on (line 789)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_b: SPEAKERS_B_ENTITY } },
+      { speakers_b: "on" },
+    );
+    const speakerBBtn = card.shadowRoot?.querySelector(".speaker-btn");
+    expect(speakerBBtn?.classList.contains("active")).toBe(true);
+  });
+
+  it("renders speaker B button without active class when speaker B is off (line 789)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_b: SPEAKERS_B_ENTITY } },
+      { speakers_b: "off" },
+    );
+    const speakerBBtn = card.shadowRoot?.querySelector(".speaker-btn");
+    expect(speakerBBtn?.classList.contains("active")).toBe(false);
+  });
+
+  it("renders speaker B button with disabled class when amp is off (line 789)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { speakers_b: SPEAKERS_B_ENTITY } },
+      { state: "off", speakers_b: "on" },
+    );
+    const speakerBBtn = card.shadowRoot?.querySelector(".speaker-btn");
+    expect(speakerBBtn?.classList.contains("disabled")).toBe(true);
   });
 });
 
@@ -943,6 +1104,37 @@ describe("rotel-amplifier-card unavailable setting states", () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
       { dimmer: { state: "unavailable" } },
+    );
+    const item = queryOptional(card, ".setting-item.unavailable");
+    expect(item).not.toBeNull();
+    const value = item!.querySelector(".setting-value");
+    expect(value?.textContent?.trim()).toBe("—");
+  });
+
+  it("_renderNumberSetting uses fallback min/max/step when attributes are missing (lines 1157-1165)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
+      { balance: { state: 0 } },
+    );
+    // Remove min, max, step attributes to trigger fallbacks
+    const balanceState = card.hass.states[BALANCE_ENTITY] as any;
+    delete balanceState.attributes.min;
+    delete balanceState.attributes.max;
+    delete balanceState.attributes.step;
+    card.hass = { ...card.hass } as HomeAssistant;
+    await card.updateComplete;
+
+    const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLElement;
+    expect(slider).not.toBeNull();
+    expect(slider.getAttribute("min")).toBe("-10");
+    expect(slider.getAttribute("max")).toBe("10");
+    expect(slider.getAttribute("step")).toBe("1");
+  });
+
+  it("_renderNumberSetting renders unavailable class when state is unavailable (lines 1163-1165)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
+      { balance: { state: "unavailable" } },
     );
     const item = queryOptional(card, ".setting-item.unavailable");
     expect(item).not.toBeNull();
