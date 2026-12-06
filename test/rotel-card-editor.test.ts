@@ -590,6 +590,56 @@ describe("rotel-card-editor", () => {
     form = editor.shadowRoot?.querySelector("ha-form");
     expect((form as any).data.settings_entities.bass).toBe("number.rotel_bass");
   });
+
+  it("refreshes discovered entities when both config and hass change in the same cycle", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      entity: "media_player.rotel",
+      theme: "silver",
+    }, {});
+    await editor.updateComplete;
+    let form = editor.shadowRoot?.querySelector("ha-form");
+    expect((form as any).data.settings_entities.bass).toBeUndefined();
+
+    // Change both hass (adds related entities) and config (theme) in the same Lit cycle.
+    // With the old if/else-if in willUpdate, the hass branch was skipped when _config also changed.
+    editor.hass = createHass({
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+      "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
+    });
+    editor.setConfig({ ...CONFIG, entity: "media_player.rotel", theme: "black" } as never);
+    await editor.updateComplete;
+    form = editor.shadowRoot?.querySelector("ha-form");
+    expect((form as any).data.settings_entities.bass).toBe("number.rotel_bass");
+  });
+
+  it("clears stale auto-discovered values on sequential entity changes", async () => {
+    const editor = await createEditor({ ...CONFIG, entity: "media_player.a" }, {
+      "media_player.a": { entity_id: "media_player.a", platform: INTEGRATION_DOMAIN, device_id: "devA" },
+      "number.a_bass": { entity_id: "number.a_bass", platform: INTEGRATION_DOMAIN, device_id: "devA", translation_key: "bass" },
+      "media_player.b": { entity_id: "media_player.b", platform: INTEGRATION_DOMAIN, device_id: "devB" },
+      "number.b_bass": { entity_id: "number.b_bass", platform: INTEGRATION_DOMAIN, device_id: "devB", translation_key: "bass" },
+      "media_player.c": { entity_id: "media_player.c", platform: INTEGRATION_DOMAIN, device_id: "devC" },
+      "number.c_bass": { entity_id: "number.c_bass", platform: INTEGRATION_DOMAIN, device_id: "devC", translation_key: "bass" },
+    });
+    await editor.updateComplete;
+
+    // A -> B
+    const promiseB = oneEvent(editor, "config-changed");
+    editor.valueChanged({ detail: { value: { entity: "media_player.b" } } } as CustomEvent);
+    const { detail: detailB } = await promiseB;
+    expect(detailB.config.bass_entity).toBe("number.b_bass");
+    expect(detailB.config.settings_entities?.bass).toBe("number.b_bass");
+
+    // B -> C without setConfig between. _discoveredEntities must already reflect B,
+    // otherwise B's stale auto-filled value survives into C's config.
+    const promiseC = oneEvent(editor, "config-changed");
+    editor.valueChanged({ detail: { value: { entity: "media_player.c" } } } as CustomEvent);
+    const { detail: detailC } = await promiseC;
+    expect(detailC.config.bass_entity).toBe("number.c_bass");
+    expect(detailC.config.settings_entities?.bass).toBe("number.c_bass");
+    expect(detailC.config.settings_entities?.bass).not.toBe("number.b_bass");
+  });
 });
 
 describe("discoverRelatedEntities", () => {

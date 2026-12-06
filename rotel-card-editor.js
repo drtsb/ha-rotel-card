@@ -883,7 +883,7 @@ let RotelCardEditor = class RotelCardEditor extends i {
                 this._updateDiscoveredEntities();
             }
         }
-        else if (changedProperties.has("hass")) {
+        if (changedProperties.has("hass")) {
             // The entity registry can populate after the editor is first opened, so
             // refresh auto-discovered entities whenever hass.entities identity changes.
             const oldHass = changedProperties.get("hass");
@@ -975,6 +975,9 @@ let RotelCardEditor = class RotelCardEditor extends i {
             // while keeping user-customized overrides intact.
             this._clearAutoDiscovered(newConfig, this._discoveredEntities);
             Object.assign(newConfig, this._applyDiscoveredToConfig(newConfig, discovered));
+            // Keep _discoveredEntities in sync so the next entity change clears the right values
+            // even if setConfig is not called immediately.
+            this._discoveredEntities = discovered;
         }
         // Sync nested settings_entities back to top-level fields for backward compatibility
         // Normalize empty/whitespace strings to undefined so card's nullish coalescing works correctly
