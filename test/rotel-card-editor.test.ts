@@ -107,6 +107,15 @@ describe("rotel-card-editor", () => {
     expect(res).toBe(false);
   });
 
+  it("_hasDomainForPlatform handles entities without entity_id (line 276)", async () => {
+    const editor = await createEditor(CONFIG, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN },
+      "number.rotel_bass": { platform: INTEGRATION_DOMAIN }, // no entity_id
+    });
+    const res = (editor as any)._hasDomainForPlatform("number", INTEGRATION_DOMAIN);
+    expect(res).toBe(false);
+  });
+
   it("uses switch/select selectors when platform has those domains", async () => {
     const editor = await createEditor(CONFIG, {
       "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN },
