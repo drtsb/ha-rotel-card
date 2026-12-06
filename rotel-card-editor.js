@@ -752,22 +752,6 @@ const AUTO_DISCOVER_KEYWORDS = {
     speaker_a_entity: ["speaker_a", "speakers_a"],
     speaker_b_entity: ["speaker_b", "speakers_b"],
 };
-function escapeRegExp(str) {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-const KEYWORD_REGEX_CACHE = new Map();
-function getKeywordRegex(keyword) {
-    let regex = KEYWORD_REGEX_CACHE.get(keyword);
-    if (!regex) {
-        const escaped = escapeRegExp(keyword);
-        regex = new RegExp(`(^|[^a-z0-9_])${escaped}([^a-z0-9_]|$)`, 'i');
-        KEYWORD_REGEX_CACHE.set(keyword, regex);
-    }
-    return regex;
-}
-function keywordMatches(text, keyword) {
-    return getKeywordRegex(keyword).test(text);
-}
 function discoverRelatedEntities(hass, mainEntityId) {
     if (!mainEntityId || !hass)
         return {};
@@ -795,11 +779,10 @@ function discoverRelatedEntities(hass, mainEntityId) {
                     const key = rawKey;
                     if (found[key])
                         continue;
-                    // translation_key: exact word-boundary match
-                    // original_name and entity_id: substring match (case-insensitive)
+                    // All fields use case-insensitive substring match for consistency
                     const match = keywords.some((kw) => {
                         const kwLower = kw.toLowerCase();
-                        return keywordMatches(translationKey, kw) ||
+                        return translationKey.includes(kwLower) ||
                             originalName.includes(kwLower) ||
                             entityIdLower.includes(kwLower);
                     });
@@ -895,7 +878,10 @@ let RotelCardEditor = class RotelCardEditor extends i {
     }
     willUpdate(changedProperties) {
         if (changedProperties.has("_config")) {
-            this._updateDiscoveredEntities();
+            const oldConfig = changedProperties.get("_config");
+            if (oldConfig?.entity !== this._config?.entity) {
+                this._updateDiscoveredEntities();
+            }
         }
     }
     /**
@@ -936,10 +922,10 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const value = ev.detail?.value;
         if (!value)
             return;
-        // Deep merge for settings_entities to preserve other nested fields
+        // Deep merge: preserve settings_entities and other nested objects
         const newConfig = { ...this._config, ...value };
-        if (value.settings_entities && this._config.settings_entities) {
-            newConfig.settings_entities = { ...this._config.settings_entities, ...value.settings_entities };
+        if (this._config.settings_entities || value.settings_entities) {
+            newConfig.settings_entities = { ...(this._config.settings_entities ?? {}), ...(value.settings_entities ?? {}) };
         }
         // Auto-fill related entities when main entity changes
         const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
@@ -948,17 +934,19 @@ let RotelCardEditor = class RotelCardEditor extends i {
             Object.assign(newConfig, this._applyDiscoveredToConfig(newConfig, discovered));
         }
         // Sync nested settings_entities back to top-level fields for backward compatibility
+        // Normalize empty strings to undefined so card's nullish coalescing works correctly
         if (newConfig.settings_entities) {
+            const normalize = (val) => (val === "" ? undefined : val);
             if (newConfig.settings_entities.bass !== undefined)
-                newConfig.bass_entity = newConfig.settings_entities.bass ?? undefined;
+                newConfig.bass_entity = normalize(newConfig.settings_entities.bass);
             if (newConfig.settings_entities.treble !== undefined)
-                newConfig.treble_entity = newConfig.settings_entities.treble ?? undefined;
+                newConfig.treble_entity = normalize(newConfig.settings_entities.treble);
             if (newConfig.settings_entities.tone_bypass !== undefined)
-                newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass ?? undefined;
+                newConfig.tone_bypass_entity = normalize(newConfig.settings_entities.tone_bypass);
             if (newConfig.settings_entities.speakers_a !== undefined)
-                newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a ?? undefined;
+                newConfig.speaker_a_entity = normalize(newConfig.settings_entities.speakers_a);
             if (newConfig.settings_entities.speakers_b !== undefined)
-                newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b ?? undefined;
+                newConfig.speaker_b_entity = normalize(newConfig.settings_entities.speakers_b);
         }
         ne(this, "config-changed", { config: newConfig });
     }

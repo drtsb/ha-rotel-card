@@ -18,26 +18,6 @@ const AUTO_DISCOVER_KEYWORDS: Record<keyof AutoDiscoveredEntities, string[]> = {
   speaker_b_entity: ["speaker_b", "speakers_b"],
 };
 
-function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-const KEYWORD_REGEX_CACHE: Map<string, RegExp> = new Map();
-
-function getKeywordRegex(keyword: string): RegExp {
-  let regex = KEYWORD_REGEX_CACHE.get(keyword);
-  if (!regex) {
-    const escaped = escapeRegExp(keyword);
-    regex = new RegExp(`(^|[^a-z0-9_])${escaped}([^a-z0-9_]|$)`, 'i');
-    KEYWORD_REGEX_CACHE.set(keyword, regex);
-  }
-  return regex;
-}
-
-function keywordMatches(text: string, keyword: string): boolean {
-  return getKeywordRegex(keyword).test(text);
-}
-
 export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDiscoveredEntities {
   if (!mainEntityId || !hass) return {};
   const entities = (hass as { entities?: Record<string, unknown> }).entities;
@@ -61,11 +41,10 @@ export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDi
         for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
           const key = rawKey as keyof AutoDiscoveredEntities;
           if (found[key]) continue;
-          // translation_key: exact word-boundary match
-          // original_name and entity_id: substring match (case-insensitive)
+          // All fields use case-insensitive substring match for consistency
           const match = keywords.some((kw) => {
             const kwLower = kw.toLowerCase();
-            return keywordMatches(translationKey, kw) ||
+            return translationKey.includes(kwLower) ||
               originalName.includes(kwLower) ||
               entityIdLower.includes(kwLower);
           });

@@ -480,7 +480,7 @@ describe("rotel-card-editor", () => {
     expect(newConfig.bass_entity).toBe("number.rotel_bass");
   });
 
-  it("clearing settings_entities.bass sets top-level bass_entity to empty string", async () => {
+  it("clearing settings_entities.bass sets top-level bass_entity to undefined", async () => {
     const editor = await createEditor({
       ...CONFIG,
       entity: "media_player.old",
@@ -497,7 +497,7 @@ describe("rotel-card-editor", () => {
     editor.valueChanged({ detail: { value: { settings_entities: { bass: "" } } } } as CustomEvent);
     const { detail } = await promise;
     const newConfig = detail.config as RotelCardConfig;
-    expect(newConfig.bass_entity).toBe("");
+    expect(newConfig.bass_entity).toBeUndefined();
     expect(newConfig.settings_entities?.bass).toBe("");
   });
 
@@ -527,6 +527,31 @@ describe("rotel-card-editor", () => {
     const form = editor.shadowRoot?.querySelector("ha-form");
     const data = (form as any).data;
     expect(data.settings_entities.bass).toBe("");
+  });
+
+  it("preserves settings_entities when top-level field changes (shallow merge fix)", async () => {
+    const editor = await createEditor({
+      ...CONFIG,
+      entity: "media_player.rotel",
+      settings_entities: { bass: "number.custom_bass", treble: "number.custom_treble" },
+    }, {
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+    });
+    await editor.updateComplete;
+
+    const promise = oneEvent(editor, "config-changed");
+    // Change theme (top-level) and settings_entities.bass (nested) simultaneously
+    // This simulates what ha-form sends when user changes both
+    editor.valueChanged({ detail: { value: { theme: "silver", settings_entities: { bass: "number.new_bass" } } } } as CustomEvent);
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+
+    // settings_entities.treble should be preserved
+    expect(newConfig.settings_entities?.treble).toBe("number.custom_treble");
+    // settings_entities.bass should be updated
+    expect(newConfig.settings_entities?.bass).toBe("number.new_bass");
+    // top-level bass_entity should be synced from settings_entities
+    expect(newConfig.bass_entity).toBe("number.new_bass");
   });
 });
 

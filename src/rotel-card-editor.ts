@@ -111,7 +111,10 @@ export class RotelCardEditor extends LitElement {
 
   protected willUpdate(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has("_config")) {
-      this._updateDiscoveredEntities();
+      const oldConfig = changedProperties.get("_config") as RotelCardConfig | undefined;
+      if (oldConfig?.entity !== this._config?.entity) {
+        this._updateDiscoveredEntities();
+      }
     }
   }
 
@@ -159,10 +162,10 @@ export class RotelCardEditor extends LitElement {
     const value = (ev.detail as { value?: Record<string, unknown> } | undefined)?.value;
     if (!value) return;
 
-    // Deep merge for settings_entities to preserve other nested fields
+    // Deep merge: preserve settings_entities and other nested objects
     const newConfig = { ...this._config, ...value } as RotelCardConfig;
-    if (value.settings_entities && this._config.settings_entities) {
-      newConfig.settings_entities = { ...this._config.settings_entities, ...(value.settings_entities as Record<string, string>) };
+    if (this._config.settings_entities || value.settings_entities) {
+      newConfig.settings_entities = { ...(this._config.settings_entities ?? {}), ...(value.settings_entities as Record<string, string> ?? {}) };
     }
 
     // Auto-fill related entities when main entity changes
@@ -173,12 +176,14 @@ export class RotelCardEditor extends LitElement {
     }
 
     // Sync nested settings_entities back to top-level fields for backward compatibility
+    // Normalize empty strings to undefined so card's nullish coalescing works correctly
     if (newConfig.settings_entities) {
-      if (newConfig.settings_entities.bass !== undefined) newConfig.bass_entity = newConfig.settings_entities.bass ?? undefined;
-      if (newConfig.settings_entities.treble !== undefined) newConfig.treble_entity = newConfig.settings_entities.treble ?? undefined;
-      if (newConfig.settings_entities.tone_bypass !== undefined) newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass ?? undefined;
-      if (newConfig.settings_entities.speakers_a !== undefined) newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a ?? undefined;
-      if (newConfig.settings_entities.speakers_b !== undefined) newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b ?? undefined;
+      const normalize = (val: string | undefined): string | undefined => (val === "" ? undefined : val);
+      if (newConfig.settings_entities.bass !== undefined) newConfig.bass_entity = normalize(newConfig.settings_entities.bass);
+      if (newConfig.settings_entities.treble !== undefined) newConfig.treble_entity = normalize(newConfig.settings_entities.treble);
+      if (newConfig.settings_entities.tone_bypass !== undefined) newConfig.tone_bypass_entity = normalize(newConfig.settings_entities.tone_bypass);
+      if (newConfig.settings_entities.speakers_a !== undefined) newConfig.speaker_a_entity = normalize(newConfig.settings_entities.speakers_a);
+      if (newConfig.settings_entities.speakers_b !== undefined) newConfig.speaker_b_entity = normalize(newConfig.settings_entities.speakers_b);
     }
 
     fireEvent(this, "config-changed", { config: newConfig });
