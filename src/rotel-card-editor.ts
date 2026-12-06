@@ -182,13 +182,14 @@ export class RotelCardEditor extends LitElement {
       speakers_b: "speaker_b_entity",
     };
     if (config.settings_entities) {
-      const nested = config.settings_entities as Record<string, string | undefined>;
+      const cloned = { ...config.settings_entities } as Record<string, string | undefined>;
       for (const [nestedKey, topKey] of Object.entries(nestedToTop)) {
         const oldVal = old[topKey];
-        if (oldVal && nested[nestedKey] === oldVal) {
-          delete nested[nestedKey];
+        if (oldVal && cloned[nestedKey] === oldVal) {
+          delete cloned[nestedKey];
         }
       }
+      config.settings_entities = cloned as RotelCardConfig["settings_entities"];
     }
     for (const topKey of Object.values(nestedToTop)) {
       const oldVal = old[topKey];
