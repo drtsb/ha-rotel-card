@@ -886,6 +886,15 @@ let RotelCardEditor = class RotelCardEditor extends i {
                 this._updateDiscoveredEntities();
             }
         }
+        else if (changedProperties.has("hass")) {
+            // The entity registry can populate after the editor is first opened, so
+            // refresh auto-discovered entities whenever hass.entities identity changes.
+            const oldHass = changedProperties.get("hass");
+            const newHass = this.hass;
+            if (oldHass?.entities !== newHass?.entities) {
+                this._updateDiscoveredEntities();
+            }
+        }
     }
     /**
      * Apply auto-discovered entities to a config object.
@@ -919,6 +928,37 @@ let RotelCardEditor = class RotelCardEditor extends i {
         result.settings_entities = synced;
         return result;
     }
+    /**
+     * Remove values that were auto-discovered for the PREVIOUS main entity so a
+     * fresh discovery can replace them. User-customized values (which differ from
+     * the old auto-discovered ones) are preserved.
+     */
+    _clearAutoDiscovered(config, old) {
+        const nestedToTop = {
+            bass: "bass_entity",
+            treble: "treble_entity",
+            balance: "balance_entity",
+            dimmer: "dimmer_entity",
+            tone_bypass: "tone_bypass_entity",
+            speakers_a: "speaker_a_entity",
+            speakers_b: "speaker_b_entity",
+        };
+        if (config.settings_entities) {
+            const nested = config.settings_entities;
+            for (const [nestedKey, topKey] of Object.entries(nestedToTop)) {
+                const oldVal = old[topKey];
+                if (oldVal && nested[nestedKey] === oldVal) {
+                    delete nested[nestedKey];
+                }
+            }
+        }
+        for (const topKey of Object.values(nestedToTop)) {
+            const oldVal = old[topKey];
+            if (oldVal && config[topKey] === oldVal) {
+                config[topKey] = undefined;
+            }
+        }
+    }
     valueChanged(ev) {
         if (!this._config)
             return;
@@ -934,12 +974,15 @@ let RotelCardEditor = class RotelCardEditor extends i {
         const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
         if (entityChanged) {
             const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
+            // Drop values auto-filled for the previous entity so the new discovery wins,
+            // while keeping user-customized overrides intact.
+            this._clearAutoDiscovered(newConfig, this._discoveredEntities);
             Object.assign(newConfig, this._applyDiscoveredToConfig(newConfig, discovered));
         }
         // Sync nested settings_entities back to top-level fields for backward compatibility
-        // Normalize empty strings to undefined so card's nullish coalescing works correctly
+        // Normalize empty/whitespace strings to undefined so card's nullish coalescing works correctly
         if (newConfig.settings_entities) {
-            const normalize = (val) => (val === "" ? undefined : val);
+            const normalize = (val) => val == null || String(val).trim() === "" ? undefined : val;
             if (newConfig.settings_entities.bass !== undefined)
                 newConfig.bass_entity = normalize(newConfig.settings_entities.bass);
             if (newConfig.settings_entities.treble !== undefined)

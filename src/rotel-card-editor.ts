@@ -115,6 +115,14 @@ export class RotelCardEditor extends LitElement {
       if (oldConfig?.entity !== this._config?.entity) {
         this._updateDiscoveredEntities();
       }
+    } else if (changedProperties.has("hass")) {
+      // The entity registry can populate after the editor is first opened, so
+      // refresh auto-discovered entities whenever hass.entities identity changes.
+      const oldHass = changedProperties.get("hass") as { entities?: unknown } | undefined;
+      const newHass = this.hass as { entities?: unknown } | undefined;
+      if (oldHass?.entities !== newHass?.entities) {
+        this._updateDiscoveredEntities();
+      }
     }
   }
 
@@ -157,6 +165,38 @@ export class RotelCardEditor extends LitElement {
     return result;
   }
 
+  /**
+   * Remove values that were auto-discovered for the PREVIOUS main entity so a
+   * fresh discovery can replace them. User-customized values (which differ from
+   * the old auto-discovered ones) are preserved.
+   */
+  private _clearAutoDiscovered(config: RotelCardConfig, old: AutoDiscoveredEntities): void {
+    const nestedToTop: Record<string, keyof AutoDiscoveredEntities> = {
+      bass: "bass_entity",
+      treble: "treble_entity",
+      balance: "balance_entity",
+      dimmer: "dimmer_entity",
+      tone_bypass: "tone_bypass_entity",
+      speakers_a: "speaker_a_entity",
+      speakers_b: "speaker_b_entity",
+    };
+    if (config.settings_entities) {
+      const nested = config.settings_entities as Record<string, string | undefined>;
+      for (const [nestedKey, topKey] of Object.entries(nestedToTop)) {
+        const oldVal = old[topKey];
+        if (oldVal && nested[nestedKey] === oldVal) {
+          delete nested[nestedKey];
+        }
+      }
+    }
+    for (const topKey of Object.values(nestedToTop)) {
+      const oldVal = old[topKey];
+      if (oldVal && (config as any)[topKey] === oldVal) {
+        (config as any)[topKey] = undefined;
+      }
+    }
+  }
+
   public valueChanged(ev: CustomEvent): void {
     if (!this._config) return;
     const value = (ev.detail as { value?: Record<string, unknown> } | undefined)?.value;
@@ -172,13 +212,17 @@ export class RotelCardEditor extends LitElement {
     const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
     if (entityChanged) {
       const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
+      // Drop values auto-filled for the previous entity so the new discovery wins,
+      // while keeping user-customized overrides intact.
+      this._clearAutoDiscovered(newConfig, this._discoveredEntities);
       Object.assign(newConfig, this._applyDiscoveredToConfig(newConfig, discovered));
     }
 
     // Sync nested settings_entities back to top-level fields for backward compatibility
-    // Normalize empty strings to undefined so card's nullish coalescing works correctly
+    // Normalize empty/whitespace strings to undefined so card's nullish coalescing works correctly
     if (newConfig.settings_entities) {
-      const normalize = (val: string | undefined): string | undefined => (val === "" ? undefined : val);
+      const normalize = (val: string | undefined): string | undefined =>
+        val == null || String(val).trim() === "" ? undefined : val;
       if (newConfig.settings_entities.bass !== undefined) newConfig.bass_entity = normalize(newConfig.settings_entities.bass);
       if (newConfig.settings_entities.treble !== undefined) newConfig.treble_entity = normalize(newConfig.settings_entities.treble);
       if (newConfig.settings_entities.tone_bypass !== undefined) newConfig.tone_bypass_entity = normalize(newConfig.settings_entities.tone_bypass);

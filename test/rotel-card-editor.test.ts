@@ -553,6 +553,43 @@ describe("rotel-card-editor", () => {
     // top-level bass_entity should be synced from settings_entities
     expect(newConfig.bass_entity).toBe("number.new_bass");
   });
+
+  it("replaces auto-filled settings when entity changes (full ha-form payload)", async () => {
+    const editor = await createEditor({ ...CONFIG, entity: "media_player.a", show_settings: true }, {
+      "media_player.a": { entity_id: "media_player.a", platform: INTEGRATION_DOMAIN, device_id: "devA" },
+      "number.a_bass": { entity_id: "number.a_bass", platform: INTEGRATION_DOMAIN, device_id: "devA", translation_key: "bass" },
+      "media_player.b": { entity_id: "media_player.b", platform: INTEGRATION_DOMAIN, device_id: "devB" },
+      "number.b_bass": { entity_id: "number.b_bass", platform: INTEGRATION_DOMAIN, device_id: "devB", translation_key: "bass" },
+    });
+    await editor.updateComplete;
+
+    const form = editor.shadowRoot?.querySelector("ha-form");
+    const data = (form as any).data;
+    expect(data.settings_entities.bass).toBe("number.a_bass");
+
+    // Real ha-form emits the FULL form data (including stale auto-filled settings)
+    const promise = oneEvent(editor, "config-changed");
+    editor.valueChanged({ detail: { value: { ...data, entity: "media_player.b" } } } as CustomEvent);
+    const { detail } = await promise;
+    const newConfig = detail.config as RotelCardConfig;
+    expect(newConfig.settings_entities?.bass).toBe("number.b_bass");
+    expect(newConfig.bass_entity).toBe("number.b_bass");
+  });
+
+  it("recomputes discovered entities when hass.entities changes", async () => {
+    const editor = await createEditor({ ...CONFIG, entity: "media_player.rotel", show_settings: true }, {});
+    await editor.updateComplete;
+    let form = editor.shadowRoot?.querySelector("ha-form");
+    expect((form as any).data.settings_entities.bass).toBeUndefined();
+
+    editor.hass = createHass({
+      "media_player.rotel": { entity_id: "media_player.rotel", platform: INTEGRATION_DOMAIN, device_id: "dev1" },
+      "number.rotel_bass": { entity_id: "number.rotel_bass", platform: INTEGRATION_DOMAIN, device_id: "dev1", translation_key: "bass" },
+    });
+    await editor.updateComplete;
+    form = editor.shadowRoot?.querySelector("ha-form");
+    expect((form as any).data.settings_entities.bass).toBe("number.rotel_bass");
+  });
 });
 
 describe("discoverRelatedEntities", () => {
