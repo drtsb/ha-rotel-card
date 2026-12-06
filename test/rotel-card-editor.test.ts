@@ -480,7 +480,7 @@ describe("rotel-card-editor", () => {
     expect(newConfig.bass_entity).toBe("number.rotel_bass");
   });
 
-  it("clearing settings_entities.bass clears top-level bass_entity", async () => {
+  it("clearing settings_entities.bass sets top-level bass_entity to empty string", async () => {
     const editor = await createEditor({
       ...CONFIG,
       entity: "media_player.old",
@@ -497,7 +497,7 @@ describe("rotel-card-editor", () => {
     editor.valueChanged({ detail: { value: { settings_entities: { bass: "" } } } } as CustomEvent);
     const { detail } = await promise;
     const newConfig = detail.config as RotelCardConfig;
-    expect(newConfig.bass_entity).toBeUndefined();
+    expect(newConfig.bass_entity).toBe("");
     expect(newConfig.settings_entities?.bass).toBe("");
   });
 

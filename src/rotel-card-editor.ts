@@ -72,6 +72,7 @@ type EditorHassEntities = Record<string, EntityRegistryDisplayEntryLike>;
 export class RotelCardEditor extends LitElement {
   @property({ attribute: false }) public hass: any;
   @state() private _config?: RotelCardConfig;
+  @state() private _discoveredEntities: AutoDiscoveredEntities = {};
 
   private _entitiesRef?: EditorHassEntities;
   private _entitySelectorCache?: FormSchemaLeaf["selector"];
@@ -96,6 +97,22 @@ export class RotelCardEditor extends LitElement {
       syncedConfig.settings_entities = { ...syncedConfig.settings_entities, speakers_b: config.speaker_b_entity };
     }
     this._config = syncedConfig;
+    this._updateDiscoveredEntities();
+  }
+
+  private _updateDiscoveredEntities(): void {
+    const entity = this._config?.entity;
+    if (entity && this.hass) {
+      this._discoveredEntities = discoverRelatedEntities(this.hass, entity);
+    } else {
+      this._discoveredEntities = {};
+    }
+  }
+
+  protected willUpdate(changedProperties: Map<string, unknown>): void {
+    if (changedProperties.has("hass") || changedProperties.has("_config")) {
+      this._updateDiscoveredEntities();
+    }
   }
 
   public valueChanged(ev: CustomEvent): void {
@@ -113,26 +130,35 @@ export class RotelCardEditor extends LitElement {
     const entityChanged = !!newConfig.entity && newConfig.entity !== this._config?.entity;
     if (entityChanged) {
       const discovered = discoverRelatedEntities(this.hass, newConfig.entity);
-      Object.assign(newConfig, discovered);
-      // sync to settings_entities
+      // Only auto-fill top-level fields that are currently undefined (user hasn't explicitly set them)
+      const childKeys = ["bass_entity", "treble_entity", "balance_entity", "dimmer_entity", "tone_bypass_entity", "speaker_a_entity", "speaker_b_entity"] as const;
+      for (const key of childKeys) {
+        if (newConfig[key] === undefined && discovered[key]) {
+          (newConfig as any)[key] = discovered[key];
+        }
+      }
+      // sync to settings_entities (only for fields that were auto-filled or already set)
       const synced: Record<string, string> = { ...(newConfig.settings_entities ?? {}) };
-      if (discovered.bass_entity) synced.bass = discovered.bass_entity;
-      if (discovered.treble_entity) synced.treble = discovered.treble_entity;
-      if (discovered.balance_entity) synced.balance = discovered.balance_entity;
-      if (discovered.dimmer_entity) synced.dimmer = discovered.dimmer_entity;
-      if (discovered.tone_bypass_entity) synced.tone_bypass = discovered.tone_bypass_entity;
-      if (discovered.speaker_a_entity) synced.speakers_a = discovered.speaker_a_entity;
-      if (discovered.speaker_b_entity) synced.speakers_b = discovered.speaker_b_entity;
+      const mapping: Record<string, string> = {
+        bass_entity: "bass", treble_entity: "treble", balance_entity: "balance",
+        dimmer_entity: "dimmer", tone_bypass_entity: "tone_bypass",
+        speaker_a_entity: "speakers_a", speaker_b_entity: "speakers_b",
+      };
+      for (const [topKey, nestedKey] of Object.entries(mapping)) {
+        if (synced[nestedKey] === undefined && discovered[topKey as keyof typeof discovered]) {
+          synced[nestedKey] = discovered[topKey as keyof typeof discovered] as string;
+        }
+      }
       newConfig.settings_entities = synced;
     }
 
     // Sync nested settings_entities back to top-level fields for backward compatibility
     if (newConfig.settings_entities) {
-      if (newConfig.settings_entities.bass !== undefined) newConfig.bass_entity = newConfig.settings_entities.bass || undefined;
-      if (newConfig.settings_entities.treble !== undefined) newConfig.treble_entity = newConfig.settings_entities.treble || undefined;
-      if (newConfig.settings_entities.tone_bypass !== undefined) newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass || undefined;
-      if (newConfig.settings_entities.speakers_a !== undefined) newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a || undefined;
-      if (newConfig.settings_entities.speakers_b !== undefined) newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b || undefined;
+      if (newConfig.settings_entities.bass !== undefined) newConfig.bass_entity = newConfig.settings_entities.bass ?? undefined;
+      if (newConfig.settings_entities.treble !== undefined) newConfig.treble_entity = newConfig.settings_entities.treble ?? undefined;
+      if (newConfig.settings_entities.tone_bypass !== undefined) newConfig.tone_bypass_entity = newConfig.settings_entities.tone_bypass ?? undefined;
+      if (newConfig.settings_entities.speakers_a !== undefined) newConfig.speaker_a_entity = newConfig.settings_entities.speakers_a ?? undefined;
+      if (newConfig.settings_entities.speakers_b !== undefined) newConfig.speaker_b_entity = newConfig.settings_entities.speakers_b ?? undefined;
     }
 
     fireEvent(this, "config-changed", { config: newConfig });
@@ -272,8 +298,7 @@ export class RotelCardEditor extends LitElement {
     // Normalize the config before handing it to <ha-form> so that fields which
     // are undefined in a freshly-added card still show their real default value
     // in selects/toggles instead of appearing empty.
-    const entity = this._config?.entity;
-    const discovered: AutoDiscoveredEntities = entity ? discoverRelatedEntities(this.hass, entity) : {};
+    const discovered = this._discoveredEntities;
     const childKeys = ["bass_entity","treble_entity","balance_entity","dimmer_entity","tone_bypass_entity","speaker_a_entity","speaker_b_entity"] as const;
     const data: RotelCardConfig = {
       ...this._config,

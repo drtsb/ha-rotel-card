@@ -18,6 +18,11 @@ const AUTO_DISCOVER_KEYWORDS: Record<keyof AutoDiscoveredEntities, string[]> = {
   speaker_b_entity: ["speaker_b", "speakers_b"],
 };
 
+function keywordMatches(text: string, keyword: string): boolean {
+  const regex = new RegExp(`(^|[^a-z0-9_])${keyword}([^a-z0-9_]|$)`, 'i');
+  return regex.test(text);
+}
+
 export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDiscoveredEntities {
   if (!mainEntityId || !hass) return {};
   const entities = (hass as { entities?: Record<string, unknown> }).entities;
@@ -39,7 +44,7 @@ export function discoverRelatedEntities(hass: any, mainEntityId: string): AutoDi
         for (const [rawKey, keywords] of Object.entries(AUTO_DISCOVER_KEYWORDS)) {
           const key = rawKey as keyof AutoDiscoveredEntities;
           if (found[key]) continue;
-          if (keywords.some((kw) => text.includes(kw))) {
+          if (keywords.some((kw) => keywordMatches(text, kw))) {
             found[key] = entityId;
             break;
           }
