@@ -38,6 +38,7 @@ interface RotelCardConfig {
   hide_volume?: boolean;
   theme?: ThemeConfig;
   volume_control?: VolumeControl;
+  tone_control_style?: 'knob' | 'slider';
   custom_theme_vars?: Record<string, string>;
   /** Explicit entity IDs for tone/speaker controls (optional — auto-discovered if omitted). */
   bass_entity?: string;
