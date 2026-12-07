@@ -592,8 +592,9 @@ describe("rotel-amplifier-card", () => {
     );
     const minusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[0] as HTMLButtonElement;
     const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
-    expect(minusBtn.disabled).toBe(true);
-    expect(plusBtn.disabled).toBe(true);
+    // When state is not in options, both buttons should be enabled (unknown position)
+    expect(minusBtn.disabled).toBe(false);
+    expect(plusBtn.disabled).toBe(false);
   });
 
   describe("tone knob pointer interactions", () => {
