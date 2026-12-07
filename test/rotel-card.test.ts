@@ -568,6 +568,34 @@ describe("rotel-amplifier-card", () => {
     vi.useRealTimers();
   });
 
+  it("hides speaker block when show_settings is false", async () => {
+    const { card } = await createCard(
+      { show_settings: false, settings_entities: { speakers_a: SPEAKERS_A_ENTITY, speakers_b: SPEAKERS_B_ENTITY } },
+      { speakers_a: "on", speakers_b: "off" }
+    );
+    expect(card.shadowRoot?.querySelector(".speaker-btn")).toBeNull();
+  });
+
+  it("renders dimmer without crashing when options is not an array", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Medium" } },
+    );
+    const item = card.shadowRoot?.querySelector(".dimmer-item");
+    expect(item).not.toBeNull();
+  });
+
+  it("does not deadlock dimmer buttons when state is absent from options", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Unknown", options: ["Low", "Medium", "High"] } },
+    );
+    const minusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[0] as HTMLButtonElement;
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    expect(minusBtn.disabled).toBe(true);
+    expect(plusBtn.disabled).toBe(true);
+  });
+
   describe("tone knob pointer interactions", () => {
     it("handles pointerdown/pointermove/pointerup for bass knob", async () => {
       vi.useFakeTimers();

@@ -1330,6 +1330,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             clearTimeout(timer);
         }
         this._settingsDebounceTimers.clear();
+        this._toneKnobPointerState.clear();
     }
     get _entity() {
         return this.hass?.states?.[this._config.entity];
@@ -1685,7 +1686,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
               </div>
             ` : ""}
             </div>
-            ${(speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
+            ${showSettings && (speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
             ${hasSettingsToShow ? b `
               <div class="settings-panel">
                 <div class="settings-header">
@@ -1991,7 +1992,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         }
         let toneBypassState = null;
         if (toneBypassEntityId) {
-            toneBypassState = this.hass.states[toneBypassEntityId];
+            toneBypassState = this.hass?.states?.[toneBypassEntityId];
         }
         let toneBypassOn = false;
         if (toneBypassState) {
@@ -2047,7 +2048,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         }
         let toneBypassState = null;
         if (toneBypassEntityId) {
-            toneBypassState = this.hass.states[toneBypassEntityId];
+            toneBypassState = this.hass?.states?.[toneBypassEntityId];
         }
         let toneBypassOn = false;
         if (toneBypassState) {
@@ -2057,7 +2058,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             return;
         e.preventDefault();
         // Read step from entity attributes, default to 1
-        const stateObj = this.hass.states[entityId];
+        const stateObj = this.hass?.states?.[entityId];
         const step = stateObj?.attributes?.step ?? 1;
         const direction = e.deltaY < 0 ? 1 : -1;
         const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + direction * step));
@@ -2078,7 +2079,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         }
         let toneBypassState = null;
         if (toneBypassEntityId) {
-            toneBypassState = this.hass.states[toneBypassEntityId];
+            toneBypassState = this.hass?.states?.[toneBypassEntityId];
         }
         let toneBypassOn = false;
         if (toneBypassState) {
@@ -2087,7 +2088,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!on || toneBypassOn)
             return;
         // Read step from entity attributes, default to 1
-        const stateObj = this.hass.states[entityId];
+        const stateObj = this.hass?.states?.[entityId];
         const step = stateObj?.attributes?.step ?? 1;
         let delta = 0;
         switch (e.key) {
@@ -2153,7 +2154,8 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!stateObj || !entityId)
             return b ``;
         const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
-        const options = stateObj.attributes.options ?? [];
+        const optionsRaw = stateObj.attributes?.options;
+        const options = Array.isArray(optionsRaw) ? optionsRaw : [];
         const currentIndex = options.indexOf(stateObj.state);
         const unavailLabel = localize(this.hass, "card", "unavailable");
         const disabled = unavailable || !this._isOn;
