@@ -112,6 +112,18 @@ export class RotelAmplifierCard extends LitElement {
   /** Debounce timers for settings sliders */
   private _settingsDebounceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
+  /** Debounce timers for switch toggles (speaker A/B, tone bypass) to prevent rapid duplicate commands. */
+  private _toggleDebounceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+
+  /** Cached auto-discovered entities (updated each render) to avoid repeated discovery calls. */
+  private _cachedAutoEntities: AutoDiscoveredEntities = {};
+
+  /** Cached tone bypass state (updated each render). */
+  private _cachedToneBypassOn = false;
+
+  /** Cached balance entity ID for tone bypass exclusion. */
+  private _cachedBalanceEntity?: string;
+
   /**
    * Resolve the effective theme preset.
    *
@@ -136,16 +148,21 @@ export class RotelAmplifierCard extends LitElement {
   public setConfig(config: RotelCardConfig): void {
     if (!config.entity) throw new Error("entity is required");
     this._config = config;
+    // Invalidate cached auto-discovery on config change
+    this._cachedAutoEntitiesForSize = undefined;
     // Apply theme immediately on config change (before first render)
     this._applyThemePreset();
   }
+
+  /** Cached auto-discovered entities for getCardSize (invalidated on config change). */
+  private _cachedAutoEntitiesForSize: AutoDiscoveredEntities | undefined;
 
   public getCardSize(): number {
     // Base size + settings panel if enabled and entities configured
     const baseSize = 4;
     if (this._config?.show_settings) {
       const settings = this._config.settings_entities ?? {};
-      const auto = this._autoDiscoverEntities();
+      const auto = this._cachedAutoEntitiesForSize ??= this._autoDiscoverEntities();
       // Resolve entities the same way render() does: top-level ?? settings_entities ?? auto-discovery
       const bassEntity = this._config.bass_entity ?? settings.bass ?? auto.bass_entity;
       const trebleEntity = this._config.treble_entity ?? settings.treble ?? auto.treble_entity;
@@ -279,6 +296,10 @@ export class RotelAmplifierCard extends LitElement {
       clearTimeout(timer);
     }
     this._settingsDebounceTimers.clear();
+    for (const timer of this._toggleDebounceTimers.values()) {
+      clearTimeout(timer);
+    }
+    this._toggleDebounceTimers.clear();
     this._toneKnobPointerState.clear();
   }
 
@@ -327,7 +348,11 @@ export class RotelAmplifierCard extends LitElement {
   }
 
   private _call(service: string, data: Record<string, unknown> = {}) {
-    this.hass.callService("media_player", service, { entity_id: this._config!.entity, ...data });
+    try {
+      this.hass.callService("media_player", service, { entity_id: this._config!.entity, ...data });
+    } catch (err) {
+      console.error(`[rotel-card] Failed to call media_player.${service}:`, err);
+    }
   }
 
   private _togglePower() { this._call("toggle"); }
@@ -515,11 +540,22 @@ export class RotelAmplifierCard extends LitElement {
   }
 
   private _callSettingsService(domain: string, service: string, entityId: string, data: Record<string, unknown> = {}) {
-    this.hass.callService(domain, service, { entity_id: entityId, ...data });
+    try {
+      this.hass.callService(domain, service, { entity_id: entityId, ...data });
+    } catch (err) {
+      console.error(`[rotel-card] Failed to call ${domain}.${service} for ${entityId}:`, err);
+    }
   }
 
   /** Toggle a switch entity directly without requiring an Event object. */
   private _toggleSwitch(entityId: string, turnOn: boolean): void {
+    // Debounce guard: ignore rapid toggles on the same entity (protects single TCP connection)
+    const existingToggleTimer = this._toggleDebounceTimers.get(entityId);
+    if (existingToggleTimer) return;
+    this._toggleDebounceTimers.set(entityId, setTimeout(() => {
+      this._toggleDebounceTimers.delete(entityId);
+    }, 300));
+
     // Read current state to avoid sending redundant commands if state changed externally
     const currentState = this.hass?.states?.[entityId]?.state;
     const isOn = currentState === "on";
@@ -569,12 +605,14 @@ export class RotelAmplifierCard extends LitElement {
 
     // Auto-discover entities if not explicitly configured
     const autoEntities = this._autoDiscoverEntities();
+    this._cachedAutoEntities = autoEntities;
     const bassEntity = this._config.bass_entity ?? settingsEntities.bass ?? autoEntities.bass_entity;
     const trebleEntity = this._config.treble_entity ?? settingsEntities.treble ?? autoEntities.treble_entity;
     const toneBypassEntity = this._config.tone_bypass_entity ?? settingsEntities.tone_bypass ?? autoEntities.tone_bypass_entity;
     const speakerAEntity = this._config.speaker_a_entity ?? settingsEntities.speakers_a ?? autoEntities.speaker_a_entity;
     const speakerBEntity = this._config.speaker_b_entity ?? settingsEntities.speakers_b ?? autoEntities.speaker_b_entity;
     const balanceEntity = settingsEntities.balance ?? autoEntities.balance_entity;
+    this._cachedBalanceEntity = balanceEntity;
     const dimmerEntity = settingsEntities.dimmer ?? autoEntities.dimmer_entity;
 
     // Fetch settings entity states
@@ -585,6 +623,9 @@ export class RotelAmplifierCard extends LitElement {
     const speakersBState = speakerBEntity ? this.hass.states[speakerBEntity] : null;
     const dimmerState = dimmerEntity ? this.hass.states[dimmerEntity] : null;
     const toneBypassState = toneBypassEntity ? this.hass.states[toneBypassEntity] : null;
+
+    // Cache tone bypass state for this render to avoid repeated auto-discovery calls
+    this._cachedToneBypassOn = toneBypassState?.state === "on";
 
     // Check if any settings entities are actually configured and available
     const configuredSettings = [
@@ -645,8 +686,9 @@ export class RotelAmplifierCard extends LitElement {
                     <span class="source-label">${s}</span>
                     <div class="source-led" aria-hidden="true"></div>
                     <button
-                      class="rotel-btn"
+                      class="rotel-btn ${!on ? "disabled" : ""}"
                       aria-label=${t("card", "source_select", { source: s })}
+                      ?disabled=${!on}
                       @click=${() => this._selectSource(s)}
                     ></button>
                   </div>
@@ -658,16 +700,16 @@ export class RotelAmplifierCard extends LitElement {
               </div>
             ` : ""}
             </div>
-            ${hasSettingsToShow && (speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
+            ${showSettings && (speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
             ${hasSettingsToShow ? html`
               <div class="settings-panel">
                 <div class="settings-header">
                   <span class="settings-title">${t("card", "settings_title")}</span>
                 </div>
                 <div class="settings-grid">
-                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity)}
-                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity)}
-                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity, false)}
+                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, true, this._cachedToneBypassOn)}
+                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, true, this._cachedToneBypassOn)}
+                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity, false, this._cachedToneBypassOn)}
                 </div>
                 ${(toneBypassEntity || dimmerEntity) ? html`
                   <div class="settings-row2">
@@ -842,13 +884,15 @@ export class RotelAmplifierCard extends LitElement {
     label: string,
     stateObj: { state: string; attributes: Record<string, unknown> } | null,
     entityId: string | undefined,
-    bypassAffected: boolean = true
+    bypassAffected: boolean = true,
+    toneBypassOn?: boolean
   ) {
     if (!stateObj || !entityId) return nothing;
 
-    const toneBypassOn = bypassAffected && this._isToneBypassOn();
+    const bypassOn = toneBypassOn !== undefined ? toneBypassOn : this._isToneBypassOn();
+    const toneBypassActive = bypassAffected && bypassOn;
     const on = this._isOn;
-    const disabled = toneBypassOn || !on;
+    const disabled = toneBypassActive || !on;
     const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
     const value = Number(stateObj.state);
     const isNaNValue = Number.isNaN(value);
@@ -1003,8 +1047,8 @@ export class RotelAmplifierCard extends LitElement {
   private _onToneKnobPointerDown(e: PointerEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
     const on = this._isOn;
-    const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
-    const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+    const balanceEntity = this._cachedBalanceEntity;
+    const toneBypassApplies = entityId !== balanceEntity && this._cachedToneBypassOn;
     if (!on || toneBypassApplies) return;
 
     const target = e.currentTarget as HTMLElement | null;
@@ -1041,17 +1085,18 @@ export class RotelAmplifierCard extends LitElement {
   private _onToneKnobWheel(e: WheelEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
     const on = this._isOn;
-    const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
-    const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+    const balanceEntity = this._cachedBalanceEntity;
+    const toneBypassApplies = entityId !== balanceEntity && this._cachedToneBypassOn;
     if (!on || toneBypassApplies) return;
     e.preventDefault();
 
     // Read current value from HA state (fresh), not from render-time closure
     const stateObj = this.hass?.states?.[entityId];
-    const currentValueFresh = Number(stateObj?.state);
+    if (!stateObj) return;
+    const currentValueFresh = Number(stateObj.state);
     const isNaNValue = Number.isNaN(currentValueFresh);
     const value = isNaNValue ? 0 : currentValueFresh;
-    const step = (stateObj?.attributes?.step as number) ?? 1;
+    const step = (stateObj.attributes?.step as number) ?? 1;
     const direction = e.deltaY < 0 ? 1 : -1;
     const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, value + direction * step));
     this._handleToneChange(entityId, newValue);
@@ -1060,16 +1105,17 @@ export class RotelAmplifierCard extends LitElement {
   private _onToneKnobKeyDown(e: KeyboardEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
     const on = this._isOn;
-    const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
-    const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+    const balanceEntity = this._cachedBalanceEntity;
+    const toneBypassApplies = entityId !== balanceEntity && this._cachedToneBypassOn;
     if (!on || toneBypassApplies) return;
 
     // Read current value from HA state (fresh), not from render-time closure
     const stateObj = this.hass?.states?.[entityId];
-    const currentValueFresh = Number(stateObj?.state);
+    if (!stateObj) return;
+    const currentValueFresh = Number(stateObj.state);
     const isNaNValue = Number.isNaN(currentValueFresh);
     const value = isNaNValue ? 0 : currentValueFresh;
-    const step = (stateObj?.attributes?.step as number) ?? 1;
+    const step = (stateObj.attributes?.step as number) ?? 1;
 
     let delta = 0;
     switch (e.key) {
