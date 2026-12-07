@@ -813,16 +813,6 @@ export class RotelAmplifierCard extends LitElement {
     return "0";
   }
 
-  /** Resolve the tone-bypass entity from config (top-level or grouped settings) or auto-discovery. */
-  private _getToneBypassEntity(): string | undefined {
-    return this._config?.tone_bypass_entity ?? this._config?.settings_entities?.tone_bypass ?? this._autoDiscoverEntities().tone_bypass_entity;
-  }
-
-  /** Whether tone bypass is currently engaged (disables the tone knobs). */
-  private _isToneBypassOn(): boolean {
-    return this._cachedToneBypassOn;
-  }
-
   /** Render the SPEAKERS A/B block with compact metal buttons and blue LEDs. */
   private _renderSpeakersBlock(
     speakerAEntity: string | undefined,
@@ -886,7 +876,7 @@ export class RotelAmplifierCard extends LitElement {
   ) {
     if (!stateObj || !entityId) return nothing;
 
-    const bypassOn = toneBypassOn !== undefined ? toneBypassOn : this._isToneBypassOn();
+    const bypassOn = this._cachedToneBypassOn;
     const toneBypassActive = bypassAffected && bypassOn;
     const on = this._isOn;
     const disabled = toneBypassActive || !on;
@@ -1249,7 +1239,9 @@ export class RotelAmplifierCard extends LitElement {
     if (e.key === "ArrowRight") {
       e.preventDefault();
       this._selectDimmer(entityId, "next");
-    } else if (e.key === "ArrowLeft") {
+      return;
+    }
+    if (e.key === "ArrowLeft") {
       e.preventDefault();
       this._selectDimmer(entityId, "prev");
     }
