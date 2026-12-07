@@ -989,7 +989,9 @@ export class RotelAmplifierCard extends LitElement {
   private _onToneKnobPointerDown(e: PointerEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
     const on = this._isOn;
-    if (!on || this._isToneBypassOn()) return;
+    const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
+    const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+    if (!on || toneBypassApplies) return;
 
     const target = e.currentTarget as HTMLElement | null;
     this._toneKnobPointerState.set(e.pointerId, {
@@ -1025,7 +1027,9 @@ export class RotelAmplifierCard extends LitElement {
   private _onToneKnobWheel(e: WheelEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
     const on = this._isOn;
-    if (!on || this._isToneBypassOn()) return;
+    const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
+    const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+    if (!on || toneBypassApplies) return;
     e.preventDefault();
 
     // Read current value from HA state (fresh), not from render-time closure
@@ -1042,7 +1046,9 @@ export class RotelAmplifierCard extends LitElement {
   private _onToneKnobKeyDown(e: KeyboardEvent, entityId: string, currentValue: number): void {
     if (!entityId || !this._config) return;
     const on = this._isOn;
-    if (!on || this._isToneBypassOn()) return;
+    const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
+    const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+    if (!on || toneBypassApplies) return;
 
     // Read current value from HA state (fresh), not from render-time closure
     const stateObj = this.hass?.states?.[entityId];
