@@ -677,10 +677,15 @@ describe("rotel-amplifier-card remaining branches", () => {
     expect(panel.textContent).toContain("BASS");
     expect(panel.textContent).toContain("TREBLE");
     expect(panel.textContent).toContain("BALANCE");
-    expect(panel.textContent).toContain("SPEAKERS A");
-    expect(panel.textContent).toContain("SPEAKERS B");
     expect(panel.textContent).toContain("DIMMER");
     expect(panel.textContent).toContain("TONE BYPASS");
+    // Speaker A/B live in their own compact panel and must not be duplicated in settings.
+    expect(panel.textContent).not.toContain("SPEAKERS A");
+    expect(panel.textContent).not.toContain("SPEAKERS B");
+    const speakerButtons = card.shadowRoot?.querySelectorAll(".speaker-btn");
+    expect(speakerButtons?.length).toBe(2);
+    const bypassButtons = card.shadowRoot?.querySelectorAll(".tone-bypass-btn");
+    expect(bypassButtons?.length).toBe(1);
   });
 
   it("disconnects with no pending volume debounce timer", () => {
@@ -885,15 +890,15 @@ describe("rotel-amplifier-card statement coverage completion", () => {
   it("_debounceSetting clears an existing timer for the same entity (line 441)", async () => {
     vi.useFakeTimers();
     const { card, callService } = await createCard(
-      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
-      { balance: { state: 0 } },
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
     );
-    const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLElement;
-    expect(slider).toBeDefined();
-    // First change schedules a debounced set_value.
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
-    // Second change on the same entity clears the existing timer (line 441).
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    expect(plusBtn).toBeDefined();
+    // First click schedules a debounced select_option.
+    plusBtn.click();
+    // Second click on the same entity clears the existing timer (line 441).
+    plusBtn.click();
     await card.updateComplete;
     expect(callService).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(300);
@@ -1088,19 +1093,18 @@ describe("rotel-amplifier-card speaker button branches", () => {
 });
 
 describe("rotel-amplifier-card unavailable setting states", () => {
-  it("renders a switch setting as unavailable when the switch entity state is unavailable", async () => {
+  it("renders a speaker button as disabled when the speaker entity state is unavailable", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
       { speakers_a: "unavailable" },
     );
-    const item = queryOptional(card, ".setting-item.switch-item.unavailable");
-    expect(item).not.toBeNull();
-    const sw = item!.querySelector("ha-switch");
-    expect(sw).not.toBeNull();
-    expect((sw as HTMLElement).hasAttribute("disabled")).toBe(true);
+    const speakerBtn = card.shadowRoot?.querySelector(".speaker-btn") as HTMLButtonElement;
+    expect(speakerBtn).not.toBeNull();
+    expect(speakerBtn.disabled).toBe(true);
+    expect(speakerBtn.classList.contains("disabled")).toBe(true);
   });
 
-  it("renders a select setting as unavailable when the select entity state is unavailable", async () => {
+  it("renders a dimmer setting as unavailable when the select entity state is unavailable", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
       { dimmer: { state: "unavailable" } },
@@ -1111,35 +1115,36 @@ describe("rotel-amplifier-card unavailable setting states", () => {
     expect(value?.textContent?.trim()).toBe("—");
   });
 
-  it("_renderNumberSetting uses fallback min/max/step when attributes are missing (lines 1157-1165)", async () => {
+  it("disables the dimmer stepper at the option bounds", async () => {
     const { card } = await createCard(
-      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
-      { balance: { state: 0 } },
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
     );
-    // Remove min, max, step attributes to trigger fallbacks
-    const balanceState = card.hass.states[BALANCE_ENTITY] as any;
-    delete balanceState.attributes.min;
-    delete balanceState.attributes.max;
-    delete balanceState.attributes.step;
-    card.hass = { ...card.hass } as HomeAssistant;
-    await card.updateComplete;
-
-    const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLElement;
-    expect(slider).not.toBeNull();
-    expect(slider.getAttribute("min")).toBe("-10");
-    expect(slider.getAttribute("max")).toBe("10");
-    expect(slider.getAttribute("step")).toBe("1");
+    const minusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[0] as HTMLButtonElement;
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    expect(minusBtn.disabled).toBe(true);
+    expect(plusBtn.disabled).toBe(false);
   });
 
-  it("_renderNumberSetting renders unavailable class when state is unavailable (lines 1163-1165)", async () => {
+  it("balance knob shows an unavailable dash when state is unavailable", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
       { balance: { state: "unavailable" } },
     );
-    const item = queryOptional(card, ".setting-item.unavailable");
+    const item = queryOptional(card, ".tone-knob-item.unavailable");
     expect(item).not.toBeNull();
-    const value = item!.querySelector(".setting-value");
+    const value = item!.querySelector(".tone-knob-value");
     expect(value?.textContent?.trim()).toBe("—");
+  });
+
+  it("_selectDimmer ignores an undefined option", async () => {
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - accessing private method for test
+    card._selectDimmer(DIMMER_ENTITY, undefined);
+    expect(callService).not.toHaveBeenCalled();
   });
 });
 

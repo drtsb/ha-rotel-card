@@ -480,26 +480,30 @@ describe("rotel-amplifier-card", () => {
     expect(values?.[1].textContent).toContain("-3");
   });
 
-  it("renders ha-switch for switch entities", async () => {
+  it("renders a speaker button for switch entities", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
       { speakers_a: "on" }
     );
 
-    const switchEl = query(card, "ha-switch") as HTMLInputElement;
-    expect(switchEl).toBeDefined();
-    expect(switchEl.checked).toBe(true);
+    const speakerBtn = query(card, ".speaker-btn") as HTMLButtonElement;
+    expect(speakerBtn).toBeDefined();
+    expect(speakerBtn.classList.contains("active")).toBe(true);
+    // The legacy HA switch duplicate must be gone.
+    expect(queryOptional(card, "ha-switch")).toBeNull();
   });
 
-  it("renders ha-select for select entities with options", async () => {
+  it("renders a compact dimmer stepper for select entities with options", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
       { dimmer: { state: "Medium", options: ["Low", "Medium", "High"] } }
     );
 
-    const select = query(card, "ha-select") as HTMLSelectElement;
-    expect(select).toBeDefined();
-    expect(select.value).toBe("Medium");
+    // The bulky HA select must be replaced by the Hi-Fi stepper.
+    expect(queryOptional(card, "ha-select")).toBeNull();
+    const steppers = card.shadowRoot?.querySelectorAll(".dimmer-btn");
+    expect(steppers?.length).toBe(2);
+    expect(query(card, ".dimmer-item .setting-value").textContent?.trim()).toBe("Medium");
   });
 
   it("calls number.set_value when tone knob changes", async () => {
@@ -526,47 +530,42 @@ describe("rotel-amplifier-card", () => {
     vi.useRealTimers();
   });
 
-  it("calls switch.turn_on/turn_off when ha-switch changes", async () => {
-    const { card, callService } = await createCard(
-      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
-      { speakers_a: "off" }
-    );
-
-    const switchEl = query(card, "ha-switch") as HTMLInputElement;
-    switchEl.checked = true;
-    switchEl.dispatchEvent(new Event("change", { bubbles: true }));
-    await card.updateComplete;
-
-    expect(callService).toHaveBeenCalledWith("switch", "turn_on", {
-      entity_id: SPEAKERS_A_ENTITY,
-    });
-
-    callService.mockClear();
-
-    switchEl.checked = false;
-    switchEl.dispatchEvent(new Event("change", { bubbles: true }));
-    await card.updateComplete;
-
-    expect(callService).toHaveBeenCalledWith("switch", "turn_off", {
-      entity_id: SPEAKERS_A_ENTITY,
-    });
-  });
-
-  it("calls select.select_option when ha-select changes", async () => {
+  it("calls select.select_option when dimmer + is clicked", async () => {
+    vi.useFakeTimers();
     const { card, callService } = await createCard(
       { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
       { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } }
     );
 
-    const select = query(card, "ha-select") as HTMLSelectElement;
-    select.value = "High";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    plusBtn.click();
     await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
 
     expect(callService).toHaveBeenCalledWith("select", "select_option", {
       entity_id: DIMMER_ENTITY,
-      option: "High",
+      option: "Medium",
     });
+    vi.useRealTimers();
+  });
+
+  it("calls select.select_option when dimmer − is clicked", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "High", options: ["Low", "Medium", "High"] } }
+    );
+
+    const minusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[0] as HTMLButtonElement;
+    minusBtn.click();
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Medium",
+    });
+    vi.useRealTimers();
   });
 
   describe("tone knob pointer interactions", () => {
@@ -1504,26 +1503,24 @@ describe("rotel-amplifier-card", () => {
     });
   });
 
-  describe("number setting slider", () => {
-    it("calls number.set_value when ha-slider changes", async () => {
+  describe("balance knob", () => {
+    it("calls number.set_value when the balance knob changes", async () => {
       vi.useFakeTimers();
       const { card, callService } = await createCard(
         { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
         { balance: { state: 0, min: -10, max: 10, step: 1 } }
       );
 
-      const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLInputElement;
-      expect(slider).toBeDefined();
-      
-      // Simulate change event
-      slider.value = "3";
-      slider.dispatchEvent(new Event("change", { bubbles: true }));
+      const balanceKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      expect(balanceKnob).toBeDefined();
+
+      balanceKnob.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
       await card.updateComplete;
 
-      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(200);
       expect(callService).toHaveBeenCalledWith("number", "set_value", {
         entity_id: BALANCE_ENTITY,
-        value: 3,
+        value: 1,
       });
       vi.useRealTimers();
     });
@@ -1643,10 +1640,11 @@ describe("rotel-amplifier-card", () => {
       const card = await mountCard({ show_settings: true }, hass);
 
       const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
-      expect(toneKnobs?.length).toBe(2);
+      expect(toneKnobs?.length).toBe(3);
       const toneValues = card.shadowRoot?.querySelectorAll(".tone-knob-value");
       expect(toneValues?.[0]?.textContent).toBe("0");
       expect(toneValues?.[1]?.textContent).toBe("0");
+      expect(toneValues?.[2]?.textContent).toBe("-4");
 
       // Balance and dimmer are discovered and rendered too
       expect(card.shadowRoot?.textContent).toContain("BALANCE");
