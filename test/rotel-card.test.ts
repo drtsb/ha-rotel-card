@@ -597,6 +597,17 @@ describe("rotel-amplifier-card", () => {
     expect(plusBtn.disabled).toBe(false);
   });
 
+  it("disables dimmer buttons when options is empty", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: [] } },
+    );
+    const minusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[0] as HTMLButtonElement;
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    expect(minusBtn.disabled).toBe(true);
+    expect(plusBtn.disabled).toBe(true);
+  });
+
   describe("tone knob pointer interactions", () => {
     it("handles pointerdown/pointermove/pointerup for bass knob", async () => {
       vi.useFakeTimers();
@@ -1027,6 +1038,62 @@ describe("rotel-amplifier-card", () => {
       const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
       expect(toneKnobs?.[0].classList.contains("disabled")).toBe(true);
       expect(toneKnobs?.[1].classList.contains("disabled")).toBe(true);
+    });
+
+    it("disables tone knobs when tone bypass is auto-discovered and active", async () => {
+      vi.useFakeTimers();
+      const { hass, callService } = createHass({});
+      hass.states["media_player.test_amp"] = {
+        entity_id: "media_player.test_amp",
+        state: "on",
+        attributes: { volume_level: 0.35, source: "CD" },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["number.test_amp_bass"] = {
+        entity_id: "number.test_amp_bass",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1 },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["number.test_amp_treble"] = {
+        entity_id: "number.test_amp_treble",
+        state: "0",
+        attributes: { min: -10, max: 10, step: 1 },
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+      hass.states["switch.test_amp_tone_bypass"] = {
+        entity_id: "switch.test_amp_tone_bypass",
+        state: "on",
+        attributes: {},
+        last_changed: "2024-01-01T00:00:00+00:00",
+        last_updated: "2024-01-01T00:00:00+00:00",
+        context: { id: "test", parent_id: null, user_id: null },
+      };
+
+      const card = new RotelAmplifierCard() as RotelAmplifierCard;
+      card.setConfig({ type: "custom:rotel-amplifier-card", entity: "media_player.test_amp", show_settings: true });
+      card.hass = hass;
+      await fixture(html`${card}`);
+      await elementUpdated(card);
+
+      const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob");
+      expect(toneKnobs?.length).toBe(2);
+      expect(toneKnobs?.[0].classList.contains("disabled")).toBe(true);
+      expect(toneKnobs?.[1].classList.contains("disabled")).toBe(true);
+
+      // Interacting with bass knob must not send a service call while bypass is active
+      const bassKnob = card.shadowRoot?.querySelector(".tone-knob") as HTMLElement;
+      bassKnob.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      await card.updateComplete;
+      await vi.advanceTimersByTimeAsync(200);
+      expect(callService).not.toHaveBeenCalled();
+      vi.useRealTimers();
     });
   });
 

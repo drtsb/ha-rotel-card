@@ -1226,19 +1226,28 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
     getCardSize() {
         // Base size + settings panel if enabled and entities configured
         const baseSize = 4;
-        if (this._config?.show_settings && this._config?.settings_entities) {
-            const settings = this._config.settings_entities;
+        if (this._config?.show_settings) {
+            const settings = this._config.settings_entities ?? {};
+            const auto = this._autoDiscoverEntities();
+            // Resolve entities the same way render() does: top-level ?? settings_entities ?? auto-discovery
+            const bassEntity = this._config.bass_entity ?? settings.bass ?? auto.bass_entity;
+            const trebleEntity = this._config.treble_entity ?? settings.treble ?? auto.treble_entity;
+            const balanceEntity = settings.balance ?? auto.balance_entity;
+            const toneBypassEntity = this._config.tone_bypass_entity ?? settings.tone_bypass ?? auto.tone_bypass_entity;
+            const dimmerEntity = settings.dimmer ?? auto.dimmer_entity;
+            const speakerAEntity = this._config.speaker_a_entity ?? settings.speakers_a ?? auto.speaker_a_entity;
+            const speakerBEntity = this._config.speaker_b_entity ?? settings.speakers_b ?? auto.speaker_b_entity;
             let rows = 0;
             // Tone knobs row (bass, treble, balance)
-            const hasToneKnobs = settings.bass || settings.treble || settings.balance;
+            const hasToneKnobs = bassEntity || trebleEntity || balanceEntity;
             if (hasToneKnobs)
                 rows += 1;
             // Second row (tone bypass, dimmer)
-            const hasRow2 = settings.tone_bypass || settings.dimmer;
+            const hasRow2 = toneBypassEntity || dimmerEntity;
             if (hasRow2)
                 rows += 1;
             // Speaker block row
-            const hasSpeakers = settings.speakers_a || settings.speakers_b;
+            const hasSpeakers = speakerAEntity || speakerBEntity;
             if (hasSpeakers)
                 rows += 1;
             if (rows > 0)
@@ -1319,6 +1328,13 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (changed.has("_config")) {
             this._applyThemePreset();
             this.applyThemeVariables();
+            // Clear pending debounced settings so they do not fire on stale entities after a config change
+            for (const timer of this._settingsDebounceTimers.values())
+                clearTimeout(timer);
+            this._settingsDebounceTimers.clear();
+            for (const timer of this._toneDebounceTimers.values())
+                clearTimeout(timer);
+            this._toneDebounceTimers.clear();
         }
         else if (changed.has("hass")) {
             // Re-resolve the theme when hass changes so "auto" follows HA dark mode.
@@ -1817,9 +1833,9 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             return String(value);
         return "0";
     }
-    /** Resolve the tone-bypass entity from config (top-level or grouped settings). */
+    /** Resolve the tone-bypass entity from config (top-level or grouped settings) or auto-discovery. */
     _getToneBypassEntity() {
-        return this._config?.tone_bypass_entity ?? this._config?.settings_entities?.tone_bypass;
+        return this._config?.tone_bypass_entity ?? this._config?.settings_entities?.tone_bypass ?? this._autoDiscoverEntities().tone_bypass_entity;
     }
     /** Whether tone bypass is currently engaged (disables the tone knobs). */
     _isToneBypassOn() {
@@ -2000,7 +2016,9 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!entityId || !this._config)
             return;
         const on = this._isOn;
-        if (!on || this._isToneBypassOn())
+        const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
+        const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+        if (!on || toneBypassApplies)
             return;
         const target = e.currentTarget;
         this._toneKnobPointerState.set(e.pointerId, {
@@ -2039,7 +2057,9 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!entityId || !this._config)
             return;
         const on = this._isOn;
-        if (!on || this._isToneBypassOn())
+        const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
+        const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+        if (!on || toneBypassApplies)
             return;
         e.preventDefault();
         // Read current value from HA state (fresh), not from render-time closure
@@ -2056,7 +2076,9 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!entityId || !this._config)
             return;
         const on = this._isOn;
-        if (!on || this._isToneBypassOn())
+        const balanceEntity = this._config?.settings_entities?.balance ?? this._autoDiscoverEntities().balance_entity;
+        const toneBypassApplies = entityId !== balanceEntity && this._isToneBypassOn();
+        if (!on || toneBypassApplies)
             return;
         // Read current value from HA state (fresh), not from render-time closure
         const stateObj = this.hass?.states?.[entityId];
@@ -2132,7 +2154,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const options = Array.isArray(optionsRaw) ? optionsRaw : [];
         const currentIndex = options.indexOf(stateObj.state);
         const unavailLabel = localize(this.hass, "card", "unavailable");
-        const disabled = unavailable || !this._isOn;
+        const disabled = unavailable || !this._isOn || options.length === 0;
         // Allow navigation when current state is not in options (treat as unknown position)
         const canPrev = !disabled && (currentIndex > 0 || currentIndex === -1);
         const canNext = !disabled && (currentIndex >= 0 && currentIndex < options.length - 1 || currentIndex === -1);

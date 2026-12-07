@@ -143,17 +143,26 @@ export class RotelAmplifierCard extends LitElement {
   public getCardSize(): number {
     // Base size + settings panel if enabled and entities configured
     const baseSize = 4;
-    if (this._config?.show_settings && this._config?.settings_entities) {
-      const settings = this._config.settings_entities;
+    if (this._config?.show_settings) {
+      const settings = this._config.settings_entities ?? {};
+      const auto = this._autoDiscoverEntities();
+      // Resolve entities the same way render() does: top-level ?? settings_entities ?? auto-discovery
+      const bassEntity = this._config.bass_entity ?? settings.bass ?? auto.bass_entity;
+      const trebleEntity = this._config.treble_entity ?? settings.treble ?? auto.treble_entity;
+      const balanceEntity = settings.balance ?? auto.balance_entity;
+      const toneBypassEntity = this._config.tone_bypass_entity ?? settings.tone_bypass ?? auto.tone_bypass_entity;
+      const dimmerEntity = settings.dimmer ?? auto.dimmer_entity;
+      const speakerAEntity = this._config.speaker_a_entity ?? settings.speakers_a ?? auto.speaker_a_entity;
+      const speakerBEntity = this._config.speaker_b_entity ?? settings.speakers_b ?? auto.speaker_b_entity;
       let rows = 0;
       // Tone knobs row (bass, treble, balance)
-      const hasToneKnobs = settings.bass || settings.treble || settings.balance;
+      const hasToneKnobs = bassEntity || trebleEntity || balanceEntity;
       if (hasToneKnobs) rows += 1;
       // Second row (tone bypass, dimmer)
-      const hasRow2 = settings.tone_bypass || settings.dimmer;
+      const hasRow2 = toneBypassEntity || dimmerEntity;
       if (hasRow2) rows += 1;
       // Speaker block row
-      const hasSpeakers = settings.speakers_a || settings.speakers_b;
+      const hasSpeakers = speakerAEntity || speakerBEntity;
       if (hasSpeakers) rows += 1;
       if (rows > 0) return baseSize + rows + 1; // +1 for settings header
     }
@@ -241,6 +250,11 @@ export class RotelAmplifierCard extends LitElement {
     if (changed.has("_config")) {
       this._applyThemePreset();
       this.applyThemeVariables();
+      // Clear pending debounced settings so they do not fire on stale entities after a config change
+      for (const timer of this._settingsDebounceTimers.values()) clearTimeout(timer);
+      this._settingsDebounceTimers.clear();
+      for (const timer of this._toneDebounceTimers.values()) clearTimeout(timer);
+      this._toneDebounceTimers.clear();
     } else if (changed.has("hass")) {
       // Re-resolve the theme when hass changes so "auto" follows HA dark mode.
       this._applyThemePreset();
@@ -757,9 +771,9 @@ export class RotelAmplifierCard extends LitElement {
     return "0";
   }
 
-  /** Resolve the tone-bypass entity from config (top-level or grouped settings). */
+  /** Resolve the tone-bypass entity from config (top-level or grouped settings) or auto-discovery. */
   private _getToneBypassEntity(): string | undefined {
-    return this._config?.tone_bypass_entity ?? this._config?.settings_entities?.tone_bypass;
+    return this._config?.tone_bypass_entity ?? this._config?.settings_entities?.tone_bypass ?? this._autoDiscoverEntities().tone_bypass_entity;
   }
 
   /** Whether tone bypass is currently engaged (disables the tone knobs). */
@@ -1139,7 +1153,7 @@ export class RotelAmplifierCard extends LitElement {
     const options = Array.isArray(optionsRaw) ? optionsRaw : [];
     const currentIndex = options.indexOf(stateObj.state);
     const unavailLabel = localize(this.hass, "card", "unavailable");
-    const disabled = unavailable || !this._isOn;
+    const disabled = unavailable || !this._isOn || options.length === 0;
     // Allow navigation when current state is not in options (treat as unknown position)
     const canPrev = !disabled && (currentIndex > 0 || currentIndex === -1);
     const canNext = !disabled && (currentIndex >= 0 && currentIndex < options.length - 1 || currentIndex === -1);
