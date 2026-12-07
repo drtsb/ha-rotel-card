@@ -275,6 +275,8 @@ export class RotelAmplifierCard extends LitElement {
     } else if (changed.has("hass")) {
       // Re-resolve the theme when hass changes so "auto" follows HA dark mode.
       this._applyThemePreset();
+      // Invalidate auto-discovery cache so newly added/removed entities are reflected in card size.
+      this._cachedAutoEntitiesForSize = undefined;
     }
   }
 
@@ -556,10 +558,8 @@ export class RotelAmplifierCard extends LitElement {
       this._toggleDebounceTimers.delete(entityId);
     }, 300));
 
-    // Read current state to avoid sending redundant commands if state changed externally
-    const currentState = this.hass?.states?.[entityId]?.state;
-    const isOn = currentState === "on";
-    if (turnOn === isOn) return; // No-op if already in desired state
+    // HA switch services are idempotent; reading state here would race with
+    // external state changes. Send the command directly — HA ignores redundant calls.
     this._callSettingsService("switch", turnOn ? "turn_on" : "turn_off", entityId);
   }
 
@@ -820,10 +820,7 @@ export class RotelAmplifierCard extends LitElement {
 
   /** Whether tone bypass is currently engaged (disables the tone knobs). */
   private _isToneBypassOn(): boolean {
-    const entityId = this._getToneBypassEntity();
-    if (!entityId) return false;
-    const state = this.hass?.states?.[entityId];
-    return state?.state === "on";
+    return this._cachedToneBypassOn;
   }
 
   /** Render the SPEAKERS A/B block with compact metal buttons and blue LEDs. */
@@ -1228,6 +1225,7 @@ export class RotelAmplifierCard extends LitElement {
 
   /** Send a dimmer option change (debounced to protect the single TCP connection). */
   private _selectDimmer(entityId: string, direction: "prev" | "next"): void {
+    if (direction !== "prev" && direction !== "next") return;
     this._debounceSetting(entityId, () => {
       const stateObj = this.hass?.states?.[entityId];
       if (!stateObj) return;
