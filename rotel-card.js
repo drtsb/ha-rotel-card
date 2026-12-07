@@ -1194,6 +1194,12 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         this._knobStartVolume = 0;
         /** Debounce timers for settings sliders */
         this._settingsDebounceTimers = new Map();
+        /** Debounce timers for switch toggles (speaker A/B, tone bypass) to prevent rapid duplicate commands. */
+        this._toggleDebounceTimers = new Map();
+        /** Cached auto-discovered entities (updated each render) to avoid repeated discovery calls. */
+        this._cachedAutoEntities = {};
+        /** Cached tone bypass state (updated each render). */
+        this._cachedToneBypassOn = false;
         // Tone knob pointer tracking - per-pointer state to support multi-touch
         this._toneKnobPointerState = new Map();
     }
@@ -1220,16 +1226,40 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!config.entity)
             throw new Error("entity is required");
         this._config = config;
+        // Invalidate cached auto-discovery on config change
+        this._cachedAutoEntitiesForSize = undefined;
         // Apply theme immediately on config change (before first render)
         this._applyThemePreset();
     }
     getCardSize() {
-        // Base size + settings panel (approx 2 rows) if enabled and entities configured
+        // Base size + settings panel if enabled and entities configured
         const baseSize = 4;
-        if (this._config?.show_settings && this._config?.settings_entities) {
-            const entityCount = Object.values(this._config.settings_entities).filter(Boolean).length;
-            if (entityCount > 0)
-                return baseSize + Math.ceil(entityCount / 3) + 1;
+        if (this._config?.show_settings) {
+            const settings = this._config.settings_entities ?? {};
+            const auto = this._cachedAutoEntitiesForSize ?? (this._cachedAutoEntitiesForSize = this._autoDiscoverEntities());
+            // Resolve entities the same way render() does: top-level ?? settings_entities ?? auto-discovery
+            const bassEntity = this._config.bass_entity ?? settings.bass ?? auto.bass_entity;
+            const trebleEntity = this._config.treble_entity ?? settings.treble ?? auto.treble_entity;
+            const balanceEntity = settings.balance ?? auto.balance_entity;
+            const toneBypassEntity = this._config.tone_bypass_entity ?? settings.tone_bypass ?? auto.tone_bypass_entity;
+            const dimmerEntity = settings.dimmer ?? auto.dimmer_entity;
+            const speakerAEntity = this._config.speaker_a_entity ?? settings.speakers_a ?? auto.speaker_a_entity;
+            const speakerBEntity = this._config.speaker_b_entity ?? settings.speakers_b ?? auto.speaker_b_entity;
+            let rows = 0;
+            // Tone knobs row (bass, treble, balance)
+            const hasToneKnobs = bassEntity || trebleEntity || balanceEntity;
+            if (hasToneKnobs)
+                rows += 1;
+            // Second row (tone bypass, dimmer)
+            const hasRow2 = toneBypassEntity || dimmerEntity;
+            if (hasRow2)
+                rows += 1;
+            // Speaker block row
+            const hasSpeakers = speakerAEntity || speakerBEntity;
+            if (hasSpeakers)
+                rows += 1;
+            if (rows > 0)
+                return baseSize + rows + 1; // +1 for settings header
         }
         return baseSize;
     }
@@ -1306,10 +1336,19 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (changed.has("_config")) {
             this._applyThemePreset();
             this.applyThemeVariables();
+            // Clear pending debounced settings so they do not fire on stale entities after a config change
+            for (const timer of this._settingsDebounceTimers.values())
+                clearTimeout(timer);
+            this._settingsDebounceTimers.clear();
+            for (const timer of this._toneDebounceTimers.values())
+                clearTimeout(timer);
+            this._toneDebounceTimers.clear();
         }
         else if (changed.has("hass")) {
             // Re-resolve the theme when hass changes so "auto" follows HA dark mode.
             this._applyThemePreset();
+            // Invalidate auto-discovery cache so newly added/removed entities are reflected in card size.
+            this._cachedAutoEntitiesForSize = undefined;
         }
     }
     disconnectedCallback() {
@@ -1330,6 +1369,11 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             clearTimeout(timer);
         }
         this._settingsDebounceTimers.clear();
+        for (const timer of this._toggleDebounceTimers.values()) {
+            clearTimeout(timer);
+        }
+        this._toggleDebounceTimers.clear();
+        this._toneKnobPointerState.clear();
     }
     get _entity() {
         return this.hass?.states?.[this._config.entity];
@@ -1373,7 +1417,12 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         return discoverRelatedEntities(this.hass, this._config?.entity ?? "");
     }
     _call(service, data = {}) {
-        this.hass.callService("media_player", service, { entity_id: this._config.entity, ...data });
+        try {
+            this.hass.callService("media_player", service, { entity_id: this._config.entity, ...data });
+        }
+        catch (err) {
+            console.error(`[rotel-card] Failed to call media_player.${service}:`, err);
+        }
     }
     _togglePower() { this._call("toggle"); }
     _mute() {
@@ -1391,7 +1440,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         }, 300);
     }
     _setVolume(e) {
-        if (this._fixedVolume)
+        if (this._volumeDisabled)
             return;
         const v = parseFloat(e.target.value);
         this._call("volume_set", { volume_level: v / VOLUME_MAX });
@@ -1558,25 +1607,25 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         this._settingsDebounceTimers.set(entityId, timer);
     }
     _callSettingsService(domain, service, entityId, data = {}) {
-        this.hass.callService(domain, service, { entity_id: entityId, ...data });
-    }
-    _handleNumberChange(entityId, e) {
-        const value = parseFloat(e.target.value);
-        this._debounceSetting(entityId, () => {
-            this._callSettingsService("number", "set_value", entityId, { value });
-        });
-    }
-    _handleSwitchChange(entityId, e) {
-        const checked = e.target.checked;
-        this._toggleSwitch(entityId, checked);
+        try {
+            this.hass.callService(domain, service, { entity_id: entityId, ...data });
+        }
+        catch (err) {
+            console.error(`[rotel-card] Failed to call ${domain}.${service} for ${entityId}:`, err);
+        }
     }
     /** Toggle a switch entity directly without requiring an Event object. */
     _toggleSwitch(entityId, turnOn) {
+        // Debounce guard: ignore rapid toggles on the same entity (protects single TCP connection)
+        const existingToggleTimer = this._toggleDebounceTimers.get(entityId);
+        if (existingToggleTimer)
+            return;
+        this._toggleDebounceTimers.set(entityId, setTimeout(() => {
+            this._toggleDebounceTimers.delete(entityId);
+        }, 300));
+        // HA switch services are idempotent; reading state here would race with
+        // external state changes. Send the command directly — HA ignores redundant calls.
         this._callSettingsService("switch", turnOn ? "turn_on" : "turn_off", entityId);
-    }
-    _handleSelectChange(entityId, e) {
-        const value = e.target.value;
-        this._callSettingsService("select", "select_option", entityId, { option: value });
     }
     /** Debounced number.set_value for bass/treble with 150-200ms delay. */
     _handleToneChange(entityId, value) {
@@ -1618,12 +1667,14 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const showSettings = this._config.show_settings === true;
         // Auto-discover entities if not explicitly configured
         const autoEntities = this._autoDiscoverEntities();
+        this._cachedAutoEntities = autoEntities;
         const bassEntity = this._config.bass_entity ?? settingsEntities.bass ?? autoEntities.bass_entity;
         const trebleEntity = this._config.treble_entity ?? settingsEntities.treble ?? autoEntities.treble_entity;
         const toneBypassEntity = this._config.tone_bypass_entity ?? settingsEntities.tone_bypass ?? autoEntities.tone_bypass_entity;
         const speakerAEntity = this._config.speaker_a_entity ?? settingsEntities.speakers_a ?? autoEntities.speaker_a_entity;
         const speakerBEntity = this._config.speaker_b_entity ?? settingsEntities.speakers_b ?? autoEntities.speaker_b_entity;
         const balanceEntity = settingsEntities.balance ?? autoEntities.balance_entity;
+        this._cachedBalanceEntity = balanceEntity;
         const dimmerEntity = settingsEntities.dimmer ?? autoEntities.dimmer_entity;
         // Fetch settings entity states
         const bassState = bassEntity ? this.hass.states[bassEntity] : null;
@@ -1633,10 +1684,13 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         const speakersBState = speakerBEntity ? this.hass.states[speakerBEntity] : null;
         const dimmerState = dimmerEntity ? this.hass.states[dimmerEntity] : null;
         const toneBypassState = toneBypassEntity ? this.hass.states[toneBypassEntity] : null;
+        // Cache tone bypass state for this render to avoid repeated auto-discovery calls
+        this._cachedToneBypassOn = toneBypassState?.state === "on";
         // Check if any settings entities are actually configured and available
         const configuredSettings = [
             bassState, trebleState, balanceState,
-            speakersAState, speakersBState, toneBypassState, dimmerState
+            toneBypassState, dimmerState,
+            speakersAState, speakersBState
         ].filter(Boolean);
         const hasSettingsToShow = showSettings && configuredSettings.length > 0;
         // Limit to 12 sources (2 rows × 6 columns) as per the CSS grid
@@ -1686,8 +1740,9 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
                     <span class="source-label">${s}</span>
                     <div class="source-led" aria-hidden="true"></div>
                     <button
-                      class="rotel-btn"
+                      class="rotel-btn ${!on ? "disabled" : ""}"
                       aria-label=${t("card", "source_select", { source: s })}
+                      ?disabled=${!on}
                       @click=${() => this._selectSource(s)}
                     ></button>
                   </div>
@@ -1699,21 +1754,25 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
               </div>
             ` : ""}
             </div>
-            ${(speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
+            ${showSettings && (speakerAEntity || speakerBEntity) ? this._renderSpeakersBlock(speakerAEntity, speakersAState, speakerBEntity, speakersBState, on, t) : ""}
             ${hasSettingsToShow ? b `
               <div class="settings-panel">
                 <div class="settings-header">
                   <span class="settings-title">${t("card", "settings_title")}</span>
                 </div>
                 <div class="settings-grid">
-                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, toneBypassState, toneBypassEntity, trebleEntity)}
-                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, toneBypassState, toneBypassEntity, trebleEntity)}
-                  ${this._renderNumberSetting(t("settings", "balance"), balanceState, balanceEntity)}
-                  ${this._renderSwitchSetting(t("settings", "speakers_a"), speakersAState, speakerAEntity)}
-                  ${this._renderSwitchSetting(t("settings", "speakers_b"), speakersBState, speakerBEntity)}
-                  ${this._renderSwitchSetting(t("settings", "tone_bypass"), toneBypassState, toneBypassEntity)}
-                  ${this._renderSelectSetting(t("settings", "dimmer"), dimmerState, dimmerEntity)}
+                  ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity, true, this._cachedToneBypassOn)}
+                  ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity, true, this._cachedToneBypassOn)}
+                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity, false, this._cachedToneBypassOn)}
                 </div>
+                ${(toneBypassEntity || dimmerEntity) ? b `
+                  <div class="settings-row2">
+                    ${toneBypassState && toneBypassEntity
+            ? this._renderToneBypassButton(toneBypassState, toneBypassEntity, on)
+            : A}
+                    ${this._renderDimmerSetting(t("settings", "dimmer"), dimmerState, dimmerEntity)}
+                  </div>
+                ` : A}
               </div>
             ` : ""}
         </div>
@@ -1807,51 +1866,58 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             return String(value);
         return "0";
     }
-    /** Render the SPEAKERS A/B block with round metal buttons and blue LEDs. */
+    /** Render the SPEAKERS A/B block with compact metal buttons and blue LEDs. */
     _renderSpeakersBlock(speakerAEntity, speakerAState, speakerBEntity, speakerBState, on, t) {
         if (!speakerAEntity && !speakerBEntity)
             return b ``;
         const speakerAOn = speakerAState?.state === "on" && on;
         const speakerBOn = speakerBState?.state === "on" && on;
+        const speakerAUnavailable = speakerAState?.state === "unavailable" || speakerAState?.state === "unknown";
+        const speakerBUnavailable = speakerBState?.state === "unavailable" || speakerBState?.state === "unknown";
+        const speakerADisabled = !on || speakerAUnavailable;
+        const speakerBDisabled = !on || speakerBUnavailable;
         return b `
       <div class="speakers-block">
         <div class="speakers-label">${t("card", "speakers")}</div>
         <div class="speakers-buttons">
           ${speakerAEntity ? b `
-            <button
-              class="speaker-btn ${speakerAOn ? "active" : ""} ${!on ? "disabled" : ""}"
-              aria-label=${t("card", "source_select", { source: "A" })}
-              aria-pressed=${speakerAOn}
-              ?disabled=${!on}
-              @click=${() => this._toggleSwitch(speakerAEntity, !speakerAOn)}
-            >
-              <div class="speaker-led" aria-hidden="true"></div>
-              <span class="speaker-letter">A</span>
-            </button>
+            <div class="speaker-item ${speakerAOn ? "active" : ""}">
+              <span class="source-label">A</span>
+              <div class="source-led" aria-hidden="true"></div>
+              <button
+                class="rotel-btn speaker-btn ${speakerAOn ? "active" : ""} ${speakerADisabled ? "disabled" : ""}"
+                aria-label=${t("card", "source_select", { source: "A" })}
+                aria-pressed=${speakerAOn}
+                ?disabled=${speakerADisabled}
+                @click=${() => this._toggleSwitch(speakerAEntity, !speakerAOn)}
+              ></button>
+            </div>
           ` : ""}
           ${speakerBEntity ? b `
-            <button
-              class="speaker-btn ${speakerBOn ? "active" : ""} ${!on ? "disabled" : ""}"
-              aria-label=${t("card", "source_select", { source: "B" })}
-              aria-pressed=${speakerBOn}
-              ?disabled=${!on}
-              @click=${() => this._toggleSwitch(speakerBEntity, !speakerBOn)}
-            >
-              <div class="speaker-led" aria-hidden="true"></div>
-              <span class="speaker-letter">B</span>
-            </button>
+            <div class="speaker-item ${speakerBOn ? "active" : ""}">
+              <span class="source-label">B</span>
+              <div class="source-led" aria-hidden="true"></div>
+              <button
+                class="rotel-btn speaker-btn ${speakerBOn ? "active" : ""} ${speakerBDisabled ? "disabled" : ""}"
+                aria-label=${t("card", "source_select", { source: "B" })}
+                aria-pressed=${speakerBOn}
+                ?disabled=${speakerBDisabled}
+                @click=${() => this._toggleSwitch(speakerBEntity, !speakerBOn)}
+              ></button>
+            </div>
           ` : ""}
         </div>
       </div>
     `;
     }
-    /** Render a compact metal tone knob (Bass/Treble) with bipolar SVG arc. */
-    _renderToneKnob(label, stateObj, entityId, toneBypassState, toneBypassEntity, trebleEntity) {
+    /** Render a compact metal tone knob (Bass/Treble/Balance) with bipolar SVG arc. */
+    _renderToneKnob(label, stateObj, entityId, bypassAffected = true, toneBypassOn) {
         if (!stateObj || !entityId)
             return A;
-        const toneBypassOn = toneBypassState?.state === "on";
+        const bypassOn = this._cachedToneBypassOn;
+        const toneBypassActive = bypassAffected && bypassOn;
         const on = this._isOn;
-        const disabled = toneBypassOn || !on;
+        const disabled = toneBypassActive || !on;
         const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
         const value = Number(stateObj.state);
         const isNaNValue = Number.isNaN(value);
@@ -1909,12 +1975,10 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
             @keydown=${(e) => this._onToneKnobKeyDown(e, entityId, value)}
           >
             ${svg}
-            <div class="tone-knob-label">${label}</div>
-            <div class="tone-knob-value">${unavailable ? unavailLabel : displayValue}</div>
+          </div>
         </div>
-        ${toneBypassState && toneBypassEntity && (entityId === trebleEntity || !trebleEntity)
-            ? this._renderToneBypassButton(toneBypassState, toneBypassEntity, on)
-            : A}
+        <div class="tone-knob-label">${label}</div>
+        <div class="tone-knob-value">${unavailable ? unavailLabel : displayValue}</div>
       </div>
     `;
     }
@@ -1974,24 +2038,9 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!entityId || !this._config)
             return;
         const on = this._isOn;
-        let toneBypassEntityId;
-        const configToneBypass = this._config.tone_bypass_entity;
-        const settingsToneBypass = this._config.settings_entities?.tone_bypass;
-        if (configToneBypass) {
-            toneBypassEntityId = configToneBypass;
-        }
-        else if (settingsToneBypass) {
-            toneBypassEntityId = settingsToneBypass;
-        }
-        let toneBypassState = null;
-        if (toneBypassEntityId) {
-            toneBypassState = this.hass.states[toneBypassEntityId];
-        }
-        let toneBypassOn = false;
-        if (toneBypassState) {
-            toneBypassOn = toneBypassState.state === "on";
-        }
-        if (!on || toneBypassOn)
+        const balanceEntity = this._cachedBalanceEntity;
+        const toneBypassApplies = entityId !== balanceEntity && this._cachedToneBypassOn;
+        if (!on || toneBypassApplies)
             return;
         const target = e.currentTarget;
         this._toneKnobPointerState.set(e.pointerId, {
@@ -2030,59 +2079,39 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         if (!entityId || !this._config)
             return;
         const on = this._isOn;
-        let toneBypassEntityId;
-        const configToneBypass = this._config.tone_bypass_entity;
-        const settingsToneBypass = this._config.settings_entities?.tone_bypass;
-        if (configToneBypass) {
-            toneBypassEntityId = configToneBypass;
-        }
-        else if (settingsToneBypass) {
-            toneBypassEntityId = settingsToneBypass;
-        }
-        let toneBypassState = null;
-        if (toneBypassEntityId) {
-            toneBypassState = this.hass.states[toneBypassEntityId];
-        }
-        let toneBypassOn = false;
-        if (toneBypassState) {
-            toneBypassOn = toneBypassState.state === "on";
-        }
-        if (!on || toneBypassOn)
+        const balanceEntity = this._cachedBalanceEntity;
+        const toneBypassApplies = entityId !== balanceEntity && this._cachedToneBypassOn;
+        if (!on || toneBypassApplies)
             return;
         e.preventDefault();
-        // Read step from entity attributes, default to 1
-        const stateObj = this.hass.states[entityId];
-        const step = stateObj?.attributes?.step ?? 1;
+        // Read current value from HA state (fresh), not from render-time closure
+        const stateObj = this.hass?.states?.[entityId];
+        if (!stateObj)
+            return;
+        const currentValueFresh = Number(stateObj.state);
+        const isNaNValue = Number.isNaN(currentValueFresh);
+        const value = isNaNValue ? 0 : currentValueFresh;
+        const step = stateObj.attributes?.step ?? 1;
         const direction = e.deltaY < 0 ? 1 : -1;
-        const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + direction * step));
+        const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, value + direction * step));
         this._handleToneChange(entityId, newValue);
     }
     _onToneKnobKeyDown(e, entityId, currentValue) {
         if (!entityId || !this._config)
             return;
         const on = this._isOn;
-        let toneBypassEntityId;
-        const configToneBypass = this._config.tone_bypass_entity;
-        const settingsToneBypass = this._config.settings_entities?.tone_bypass;
-        if (configToneBypass) {
-            toneBypassEntityId = configToneBypass;
-        }
-        else if (settingsToneBypass) {
-            toneBypassEntityId = settingsToneBypass;
-        }
-        let toneBypassState = null;
-        if (toneBypassEntityId) {
-            toneBypassState = this.hass.states[toneBypassEntityId];
-        }
-        let toneBypassOn = false;
-        if (toneBypassState) {
-            toneBypassOn = toneBypassState.state === "on";
-        }
-        if (!on || toneBypassOn)
+        const balanceEntity = this._cachedBalanceEntity;
+        const toneBypassApplies = entityId !== balanceEntity && this._cachedToneBypassOn;
+        if (!on || toneBypassApplies)
             return;
-        // Read step from entity attributes, default to 1
-        const stateObj = this.hass.states[entityId];
-        const step = stateObj?.attributes?.step ?? 1;
+        // Read current value from HA state (fresh), not from render-time closure
+        const stateObj = this.hass?.states?.[entityId];
+        if (!stateObj)
+            return;
+        const currentValueFresh = Number(stateObj.state);
+        const isNaNValue = Number.isNaN(currentValueFresh);
+        const value = isNaNValue ? 0 : currentValueFresh;
+        const step = stateObj.attributes?.step ?? 1;
         let delta = 0;
         switch (e.key) {
             case "ArrowUp":
@@ -2111,7 +2140,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
                 return;
         }
         e.preventDefault();
-        const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, currentValue + delta));
+        const newValue = Math.max(TONE_MIN, Math.min(TONE_MAX, value + delta));
         this._handleToneChange(entityId, newValue);
     }
     _renderVfdLine2(hass, on, toneBypassState, bassState, trebleState) {
@@ -2142,67 +2171,76 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         }
         return b `<div class="vfd-line2 vfd-line2--center"><span class="vfd-ready">READY</span></div>`;
     }
-    _renderNumberSetting(label, stateObj, entityId) {
+    /** Render a compact Hi-Fi dimmer stepper (− value +) replacing the HA select. */
+    _renderDimmerSetting(label, stateObj, entityId) {
         if (!stateObj || !entityId)
             return b ``;
         const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
-        const value = Number(stateObj.state);
-        const min = Number(stateObj.attributes.min ?? -10);
-        const max = Number(stateObj.attributes.max ?? 10);
-        const step = Number(stateObj.attributes.step ?? 1);
+        const optionsRaw = stateObj.attributes?.options;
+        const options = Array.isArray(optionsRaw) ? optionsRaw : [];
+        const currentIndex = options.indexOf(stateObj.state);
         const unavailLabel = localize(this.hass, "card", "unavailable");
+        const disabled = unavailable || !this._isOn || options.length === 0;
+        // Allow navigation when current state is not in options (treat as unknown position)
+        const canPrev = !disabled && (currentIndex > 0 || currentIndex === -1);
+        const canNext = !disabled && (currentIndex >= 0 && currentIndex < options.length - 1 || currentIndex === -1);
         return b `
-      <div class="setting-item ${unavailable ? "unavailable" : ""}">
+      <div class="setting-item dimmer-item ${unavailable ? "unavailable" : ""}">
         <div class="setting-label">${label}</div>
-        <div class="setting-value">${unavailable ? unavailLabel : stateObj.state}</div>
-        <ha-slider
-          min=${min}
-          max=${max}
-          step=${step}
-          .value=${value}
-          pin
-          ?disabled=${unavailable}
-          @change=${(e) => this._handleNumberChange(entityId, e)}
-        ></ha-slider>
+        <div class="dimmer-control" @keydown=${(e) => this._onDimmerKeyDown(e, entityId)}>
+          <button
+            class="dimmer-btn"
+            aria-label=${`${label} −`}
+            ?disabled=${!canPrev}
+            @click=${() => this._selectDimmer(entityId, "prev")}
+          >−</button>
+          <span class="setting-value">${unavailable ? unavailLabel : stateObj.state}</span>
+          <button
+            class="dimmer-btn"
+            aria-label=${`${label} +`}
+            ?disabled=${!canNext}
+            @click=${() => this._selectDimmer(entityId, "next")}
+          >+</button>
+        </div>
       </div>
     `;
     }
-    _renderSwitchSetting(label, stateObj, entityId) {
-        if (!stateObj || !entityId)
-            return b ``;
-        const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
-        return b `
-      <div class="setting-item switch-item ${unavailable ? "unavailable" : ""}">
-        <div class="setting-label">${label}</div>
-        <ha-switch
-          .checked=${stateObj.state === "on"}
-          ?disabled=${unavailable}
-          @change=${(e) => this._handleSwitchChange(entityId, e)}
-        ></ha-switch>
-      </div>
-    `;
+    /** Send a dimmer option change (debounced to protect the single TCP connection). */
+    _selectDimmer(entityId, direction) {
+        if (direction !== "prev" && direction !== "next")
+            return;
+        this._debounceSetting(entityId, () => {
+            const stateObj = this.hass?.states?.[entityId];
+            if (!stateObj)
+                return;
+            const optionsRaw = stateObj.attributes?.options;
+            const options = Array.isArray(optionsRaw) ? optionsRaw : [];
+            if (options.length === 0)
+                return;
+            const currentIndex = options.indexOf(stateObj.state);
+            let targetIndex;
+            if (currentIndex === -1) {
+                targetIndex = direction === "prev" ? 0 : options.length - 1;
+            }
+            else {
+                targetIndex = direction === "prev" ? currentIndex - 1 : currentIndex + 1;
+            }
+            if (targetIndex < 0 || targetIndex >= options.length)
+                return;
+            this._callSettingsService("select", "select_option", entityId, { option: options[targetIndex] });
+        });
     }
-    _renderSelectSetting(label, stateObj, entityId) {
-        if (!stateObj || !entityId)
-            return b ``;
-        const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
-        const options = stateObj.attributes.options ?? [];
-        const unavailLabel = localize(this.hass, "card", "unavailable");
-        return b `
-      <div class="setting-item ${unavailable ? "unavailable" : ""}">
-        <div class="setting-label">${label}</div>
-        <div class="setting-value">${unavailable ? unavailLabel : stateObj.state}</div>
-        <ha-select
-          .value=${stateObj.state}
-          ?disabled=${unavailable}
-          @change=${(e) => this._handleSelectChange(entityId, e)}
-        >
-          ${options.map((opt) => b `
-            <mwc-list-item .value=${opt}>${opt}</mwc-list-item>
-          `)}
-        </ha-select>
-      </div>
-    `;
+    /** Handle keyboard navigation for dimmer stepper (ArrowLeft/Right). */
+    _onDimmerKeyDown(e, entityId) {
+        if (e.key === "ArrowRight") {
+            e.preventDefault();
+            this._selectDimmer(entityId, "next");
+            return;
+        }
+        if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            this._selectDimmer(entityId, "prev");
+        }
     }
     static get styles() {
         return i$3 `
@@ -2595,12 +2633,24 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
       }
       .settings-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+        justify-items: center;
+        gap: 16px;
+      }
+      .settings-row2 {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem 1.5rem;
+        margin-top: 1rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--rotel-border, #333);
       }
       .setting-item {
         display: flex;
         flex-direction: column;
+        align-items: center;
         gap: 0.375rem;
       }
       .setting-label {
@@ -2609,33 +2659,16 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         letter-spacing: 1px;
         color: var(--rotel-text-muted, var(--secondary-text-color, #888));
         text-transform: uppercase;
+        text-align: center;
       }
       .setting-value {
         font-size: 1rem;
         font-weight: 300;
         color: var(--rotel-display-text, #c9a227);
-        text-align: right;
+        text-align: center;
       }
       .setting-item > * {
         width: 100%;
-      }
-      .switch-item {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .switch-item .setting-label {
-        margin-right: 1rem;
-      }
-      .switch-item ha-switch {
-        --mdc-theme-primary: var(--rotel-accent, #c9a227);
-      }
-      ha-slider {
-        --mdc-theme-primary: var(--rotel-accent, #c9a227);
-        --mdc-theme-secondary: var(--rotel-accent, #c9a227);
-      }
-      ha-select {
-        --mdc-theme-primary: var(--rotel-accent, #c9a227);
       }
       .setting-item.unavailable {
         opacity: 0.5;
@@ -2645,91 +2678,91 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         color: var(--rotel-text-muted, var(--secondary-text-color, #888));
       }
 
-      /* SPEAKERS A/B block */
+      /* Dimmer stepper (Hi-Fi compact control) */
+      .dimmer-control {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        width: auto;
+      }
+      .dimmer-control .setting-value {
+        min-width: 3.5rem;
+        text-align: center;
+      }
+      .dimmer-btn {
+        width: 1.75rem;
+        height: 1.75rem;
+        min-width: 1.75rem;
+        border-radius: 50%;
+        border: none;
+        outline: none;
+        cursor: pointer;
+        font-size: 0.875rem;
+        line-height: 1;
+        color: var(--rotel-icon-color, #333);
+        background: var(--rotel-button-color, linear-gradient(135deg, #fdfdfd 0%, #c3c3c3 100%));
+        box-shadow: 0 0.25rem 0.3125rem rgba(0,0,0,0.3), inset 0 0.125rem 0.1875rem rgba(255,255,255,0.9), inset 0 -0.125rem 0.1875rem rgba(0,0,0,0.2);
+        transition: transform 0.05s ease, box-shadow 0.05s ease;
+      }
+      .dimmer-btn:active {
+        transform: translateY(0.125rem);
+        box-shadow: 0 1px 1px rgba(0,0,0,0.2), inset 0 0.1875rem 0.3125rem rgba(0,0,0,0.5), inset 0 -1px 2px rgba(255,255,255,0.4);
+      }
+      .dimmer-btn[disabled] {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .dimmer-btn:focus-visible {
+        outline: 2px solid var(--rotel-accent, #c9a227);
+        outline-offset: 2px;
+      }
+
+      /* SPEAKERS A/B block – compact panel matching the source selector */
       .speakers-block {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 0.5rem;
-        padding: 1rem 0;
-        border-top: 1px solid var(--rotel-border, #333);
-        border-bottom: 1px solid var(--rotel-border, #333);
-        margin: 0.5rem 0;
+        gap: 0.75rem;
+        margin-top: 0.5rem;
+        padding: 1rem 1.5rem;
+        background: var(--rotel-panel-bg, linear-gradient(135deg, #d4d4d4 0%, #b8b8b8 100%));
+        border-radius: var(--ha-card-border-radius, 12px);
+        box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8),
+                    inset 0 -1px 2px rgba(0, 0, 0, 0.2);
       }
       .speakers-label {
+        font-family: 'Arial', sans-serif;
         font-size: 0.625rem;
         font-weight: 700;
         letter-spacing: 2px;
-        color: var(--rotel-accent, #c9a227);
+        color: var(--rotel-panel-text, #333);
         text-transform: uppercase;
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
       }
       .speakers-buttons {
         display: flex;
         gap: 1.5rem;
       }
-      .speaker-btn {
-        position: relative;
-        width: 64px;
-        height: 64px;
-        border-radius: 50%;
-        border: none;
-        outline: none;
-        cursor: pointer;
-        background: var(--rotel-button-color, linear-gradient(135deg, #fdfdfd 0%, #c3c3c3 100%));
-        box-shadow: 0 0.25rem 0.3125rem rgba(0,0,0,0.3), inset 0 0.125rem 0.1875rem rgba(255,255,255,0.9), inset 0 -0.125rem 0.1875rem rgba(0,0,0,0.2);
+      .speaker-item {
         display: flex;
         flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 0.25rem;
-        transition: transform 0.05s ease, box-shadow 0.05s ease;
+        gap: 0.375rem;
       }
-      .speaker-btn::before {
-        content: '';
-        position: absolute;
-        top: -0.1875rem;
-        left: -0.1875rem;
-        right: -0.1875rem;
-        bottom: -0.1875rem;
-        border-radius: 50%;
-        background: var(--rotel-border-button, linear-gradient(135deg, #999 0%, #e6e6e6 100%));
-        z-index: -1;
-        box-shadow: 0 1px 2px rgba(0,0,0,0.3), inset 0 1px 1px rgba(255,255,255,0.8);
+      .speaker-item .source-label,
+      .speaker-item .source-led {
+        pointer-events: none;
       }
-      .speaker-btn:active {
-        transform: translateY(0.125rem);
-        box-shadow: 0 1px 1px rgba(0,0,0,0.2), inset 0 0.1875rem 0.3125rem rgba(0,0,0,0.5), inset 0 -1px 2px rgba(255,255,255,0.4);
-      }
-      .speaker-btn[disabled] {
-        opacity: 0.4;
-        cursor: not-allowed;
-      }
-      .speaker-btn:focus-visible {
-        outline: 2px solid var(--rotel-accent, #c9a227);
-        outline-offset: 2px;
-      }
-      .speaker-led {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        background: var(--rotel-text-muted, #2a2a2a);
-        box-shadow: inset 0 1px 2px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.4);
-        transition: all 0.3s ease;
-      }
-      .speaker-btn.active .speaker-led {
+      .speaker-item.active .source-led {
         background: #0078ff;
         box-shadow: 0 0 0.25rem #0078ff, 0 0 0.5rem #0078ff, inset 0 1px 2px rgba(255,255,255,0.8);
       }
-      .speaker-letter {
-        font-family: 'Arial', sans-serif;
-        font-size: 0.875rem;
-        font-weight: 700;
-        color: var(--rotel-panel-text, #333);
-        text-transform: uppercase;
-        text-shadow: 0 1px 0 rgba(255,255,255,0.6);
+      .speaker-btn {
+        flex-shrink: 0;
       }
 
-      /* Tone knobs (Bass/Treble) */
+      /* Tone knobs (Bass/Treble/Balance) */
       .tone-knob-item {
         display: flex;
         flex-direction: column;
@@ -2738,10 +2771,12 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
       }
       .tone-knob-wrapper {
         position: relative;
+        display: flex;
+        justify-content: center;
       }
       .tone-knob {
-        width: 108px;
-        height: 108px;
+        width: 64px;
+        height: 64px;
         touch-action: none;
         cursor: ns-resize;
         user-select: none;
@@ -2791,18 +2826,18 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
         letter-spacing: 1px;
         color: var(--rotel-text-muted, var(--secondary-text-color, #888));
         text-transform: uppercase;
+        text-align: center;
       }
       .tone-knob-value {
         font-size: 1rem;
         font-weight: 500;
         color: var(--rotel-display-text, #c9a227);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+        text-align: center;
       }
 
       /* Tone Bypass button */
       .tone-bypass-wrapper {
-        margin-top: 0.5rem;
-        width: 100%;
         display: flex;
         justify-content: center;
       }

@@ -677,10 +677,15 @@ describe("rotel-amplifier-card remaining branches", () => {
     expect(panel.textContent).toContain("BASS");
     expect(panel.textContent).toContain("TREBLE");
     expect(panel.textContent).toContain("BALANCE");
-    expect(panel.textContent).toContain("SPEAKERS A");
-    expect(panel.textContent).toContain("SPEAKERS B");
     expect(panel.textContent).toContain("DIMMER");
     expect(panel.textContent).toContain("TONE BYPASS");
+    // Speaker A/B live in their own compact panel and must not be duplicated in settings.
+    expect(panel.textContent).not.toContain("SPEAKERS A");
+    expect(panel.textContent).not.toContain("SPEAKERS B");
+    const speakerButtons = card.shadowRoot?.querySelectorAll(".speaker-btn");
+    expect(speakerButtons?.length).toBe(2);
+    const bypassButtons = card.shadowRoot?.querySelectorAll(".tone-bypass-btn");
+    expect(bypassButtons?.length).toBe(1);
   });
 
   it("disconnects with no pending volume debounce timer", () => {
@@ -885,15 +890,15 @@ describe("rotel-amplifier-card statement coverage completion", () => {
   it("_debounceSetting clears an existing timer for the same entity (line 441)", async () => {
     vi.useFakeTimers();
     const { card, callService } = await createCard(
-      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
-      { balance: { state: 0 } },
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
     );
-    const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLElement;
-    expect(slider).toBeDefined();
-    // First change schedules a debounced set_value.
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
-    // Second change on the same entity clears the existing timer (line 441).
-    slider.dispatchEvent(new Event("change", { bubbles: true }));
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    expect(plusBtn).toBeDefined();
+    // First click schedules a debounced select_option.
+    plusBtn.click();
+    // Second click on the same entity clears the existing timer (line 441).
+    plusBtn.click();
     await card.updateComplete;
     expect(callService).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(300);
@@ -1088,19 +1093,18 @@ describe("rotel-amplifier-card speaker button branches", () => {
 });
 
 describe("rotel-amplifier-card unavailable setting states", () => {
-  it("renders a switch setting as unavailable when the switch entity state is unavailable", async () => {
+  it("renders a speaker button as disabled when the speaker entity state is unavailable", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
       { speakers_a: "unavailable" },
     );
-    const item = queryOptional(card, ".setting-item.switch-item.unavailable");
-    expect(item).not.toBeNull();
-    const sw = item!.querySelector("ha-switch");
-    expect(sw).not.toBeNull();
-    expect((sw as HTMLElement).hasAttribute("disabled")).toBe(true);
+    const speakerBtn = card.shadowRoot?.querySelector(".speaker-btn") as HTMLButtonElement;
+    expect(speakerBtn).not.toBeNull();
+    expect(speakerBtn.disabled).toBe(true);
+    expect(speakerBtn.classList.contains("disabled")).toBe(true);
   });
 
-  it("renders a select setting as unavailable when the select entity state is unavailable", async () => {
+  it("renders a dimmer setting as unavailable when the select entity state is unavailable", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
       { dimmer: { state: "unavailable" } },
@@ -1111,35 +1115,421 @@ describe("rotel-amplifier-card unavailable setting states", () => {
     expect(value?.textContent?.trim()).toBe("—");
   });
 
-  it("_renderNumberSetting uses fallback min/max/step when attributes are missing (lines 1157-1165)", async () => {
+  it("disables the dimmer stepper at the option bounds", async () => {
     const { card } = await createCard(
-      { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
-      { balance: { state: 0 } },
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
     );
-    // Remove min, max, step attributes to trigger fallbacks
-    const balanceState = card.hass.states[BALANCE_ENTITY] as any;
-    delete balanceState.attributes.min;
-    delete balanceState.attributes.max;
-    delete balanceState.attributes.step;
-    card.hass = { ...card.hass } as HomeAssistant;
-    await card.updateComplete;
-
-    const slider = card.shadowRoot?.querySelector("ha-slider") as HTMLElement;
-    expect(slider).not.toBeNull();
-    expect(slider.getAttribute("min")).toBe("-10");
-    expect(slider.getAttribute("max")).toBe("10");
-    expect(slider.getAttribute("step")).toBe("1");
+    const minusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[0] as HTMLButtonElement;
+    const plusBtn = card.shadowRoot?.querySelectorAll(".dimmer-btn")[1] as HTMLButtonElement;
+    expect(minusBtn.disabled).toBe(true);
+    expect(plusBtn.disabled).toBe(false);
   });
 
-  it("_renderNumberSetting renders unavailable class when state is unavailable (lines 1163-1165)", async () => {
+  it("balance knob shows an unavailable dash when state is unavailable", async () => {
     const { card } = await createCard(
       { show_settings: true, settings_entities: { balance: BALANCE_ENTITY } },
       { balance: { state: "unavailable" } },
     );
-    const item = queryOptional(card, ".setting-item.unavailable");
+    const item = queryOptional(card, ".tone-knob-item.unavailable");
     expect(item).not.toBeNull();
-    const value = item!.querySelector(".setting-value");
+    const value = item!.querySelector(".tone-knob-value");
     expect(value?.textContent?.trim()).toBe("—");
+  });
+
+  it("_selectDimmer ignores an undefined option", async () => {
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - accessing private method for test
+    card._selectDimmer(DIMMER_ENTITY, undefined);
+    expect(callService).not.toHaveBeenCalled();
+  });
+
+  it("_selectDimmer handles currentIndex -1 for prev direction (line 1238)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "NotInOptions", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - accessing private method for test
+    card._selectDimmer(DIMMER_ENTITY, "prev");
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Low",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_selectDimmer handles currentIndex -1 for next direction (line 1238)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "NotInOptions", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - accessing private method for test
+    card._selectDimmer(DIMMER_ENTITY, "next");
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "High",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_onDimmerKeyDown handles ArrowRight (line 1249-1251)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
+    );
+    const dimmerControl = card.shadowRoot?.querySelector(".dimmer-control");
+    expect(dimmerControl).not.toBeNull();
+    // @ts-ignore - accessing private method for test
+    card._onDimmerKeyDown(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }), DIMMER_ENTITY);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Medium",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_onDimmerKeyDown handles ArrowLeft (line 1252-1254)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Medium", options: ["Low", "Medium", "High"] } },
+    );
+    const dimmerControl = card.shadowRoot?.querySelector(".dimmer-control");
+    expect(dimmerControl).not.toBeNull();
+    // @ts-ignore - accessing private method for test
+    card._onDimmerKeyDown(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }), DIMMER_ENTITY);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Low",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_toggleSwitch clears the debounce timer after 300ms (line 558)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+      { speakers_a: "off" },
+    );
+    // @ts-ignore - call private method
+    card._toggleSwitch(SPEAKERS_A_ENTITY, true);
+    expect(callService).toHaveBeenCalledWith("switch", "turn_on", { entity_id: SPEAKERS_A_ENTITY });
+    // Advance timers to trigger the cleanup
+    await vi.advanceTimersByTimeAsync(300);
+    // @ts-ignore - check internal timer map
+    expect(card._toggleDebounceTimers.size).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("renders the rotary knob and covers _renderKnob (line 808)", async () => {
+    const { card } = await createCard({ volume_control: "knob" }, { volume_level: 0.5 });
+    const knob = card.shadowRoot?.querySelector(".knob");
+    expect(knob).not.toBeNull();
+    expect(knob?.classList.contains("disabled")).toBe(false);
+  });
+
+  it("covers _isToneBypassOn when tone bypass is on and tone knobs are disabled (line 818)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, treble: TREBLE_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+      { bass: { state: 2 }, treble: { state: -1 }, tone_bypass: "on" },
+    );
+    const toneKnobs = card.shadowRoot?.querySelectorAll(".tone-knob-item");
+    expect(toneKnobs?.length).toBeGreaterThan(0);
+    // When tone bypass is on, tone knobs should have disabled class
+    const bassKnob = card.shadowRoot?.querySelector(".tone-knob-item .tone-knob");
+    expect(bassKnob?.classList.contains("disabled")).toBe(true);
+  });
+
+  it("triggers keydown on dimmer-control to cover @keydown binding (line 1202)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
+    );
+    const dimmerControl = card.shadowRoot?.querySelector(".dimmer-control");
+    expect(dimmerControl).not.toBeNull();
+    // Fire actual keydown event on the dimmer-control element
+    dimmerControl!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Medium",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_call catches and logs errors when hass.callService throws (line 356)", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { card, callService } = await createCard({}, { volume_level: 0.5 });
+    // Make callService throw synchronously
+    callService.mockImplementationOnce(() => { throw new Error("Service call failed"); });
+    // @ts-ignore - call private method
+    card._call("toggle");
+    await card.updateComplete;
+    expect(consoleError).toHaveBeenCalledWith("[rotel-card] Failed to call media_player.toggle:", expect.any(Error));
+    consoleError.mockRestore();
+  });
+
+  it("_callSettingsService catches and logs errors when hass.callService throws (line 548)", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: 0 } },
+    );
+    // Make callService throw synchronously
+    callService.mockImplementationOnce(() => { throw new Error("Service call failed"); });
+    // @ts-ignore - call private method
+    card._callSettingsService("number", "set_value", BASS_ENTITY, { value: 5 });
+    await card.updateComplete;
+    expect(consoleError).toHaveBeenCalledWith("[rotel-card] Failed to call number.set_value for number.rotel_bass:", expect.any(Error));
+    consoleError.mockRestore();
+  });
+
+  it("_selectDimmer returns early when options array is empty (line 1224)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: [] } },
+    );
+    // @ts-ignore - call private method
+    card._selectDimmer(DIMMER_ENTITY, "next");
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_selectDimmer returns early when targetIndex is out of bounds (line 1232)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "High", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - call private method with "next" when already at last option
+    card._selectDimmer(DIMMER_ENTITY, "next");
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_onDimmerKeyDown handles ArrowLeft branch (line 1242)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Medium", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - call private method directly
+    card._onDimmerKeyDown(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }), DIMMER_ENTITY);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Low",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_selectDimmer returns early when stateObj is missing (line 1221)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
+    );
+    // Remove the entity from hass states
+    delete (card.hass as any).states[DIMMER_ENTITY];
+    // @ts-ignore - call private method
+    card._selectDimmer(DIMMER_ENTITY, "next");
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_selectDimmer handles non-array options attribute (line 1222-1223)", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Low", options: ["Low", "Medium", "High"] } },
+    );
+    // Make options attribute a non-array (string)
+    const dimmerState = hass.states[DIMMER_ENTITY] as any;
+    dimmerState.attributes.options = "not-an-array";
+    card.hass = { ...hass } as HomeAssistant;
+    await card.updateComplete;
+    // @ts-ignore - call private method
+    card._selectDimmer(DIMMER_ENTITY, "next");
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_onToneKnobKeyDown returns early when stateObj is missing (line 1101)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: 0 } },
+    );
+    // Remove the entity from hass states
+    delete (card.hass as any).states[BASS_ENTITY];
+    // @ts-ignore - call private method
+    card._onToneKnobKeyDown(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }), BASS_ENTITY, 0);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_onToneKnobKeyDown handles NaN state value (line 1103-1104)", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: "not-a-number" } },
+    );
+    // @ts-ignore - call private method
+    card._onToneKnobKeyDown(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }), BASS_ENTITY, 0);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenCalledWith("number", "set_value", {
+      entity_id: BASS_ENTITY,
+      value: 1,
+    });
+    vi.useRealTimers();
+  });
+
+  it("_onDimmerKeyDown covers else if ArrowLeft branch (line 1242)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Medium", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - call private method via element event to cover the else if
+    const dimmerControl = card.shadowRoot?.querySelector(".dimmer-control");
+    expect(dimmerControl).not.toBeNull();
+    dimmerControl!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Low",
+    });
+    vi.useRealTimers();
+  });
+
+  it("_onToneKnobWheel returns early when stateObj is missing (line 1082)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: 0 } },
+    );
+    // Remove the entity from hass states
+    delete (card.hass as any).states[BASS_ENTITY];
+    // @ts-ignore - call private method
+    card._onToneKnobWheel(new WheelEvent("wheel", { deltaY: -100, bubbles: true }), BASS_ENTITY, 0);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("_onToneKnobWheel handles NaN state value (line 1084-1085)", async () => {
+    vi.useFakeTimers();
+    const { card, callService, hass } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY } },
+      { bass: { state: "not-a-number" } },
+    );
+    // @ts-ignore - call private method
+    card._onToneKnobWheel(new WheelEvent("wheel", { deltaY: -100, bubbles: true }), BASS_ENTITY, 0);
+    await card.updateComplete;
+    await vi.advanceTimersByTimeAsync(200);
+    expect(callService).toHaveBeenCalledWith("number", "set_value", {
+      entity_id: BASS_ENTITY,
+      value: 1,
+    });
+    vi.useRealTimers();
+  });
+
+  it("_toggleSwitch returns early when debounce timer exists (line 556)", async () => {
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { speakers_a: SPEAKERS_A_ENTITY } },
+      { speakers_a: "off" },
+    );
+    // @ts-ignore - call private method first time
+    card._toggleSwitch(SPEAKERS_A_ENTITY, true);
+    expect(callService).toHaveBeenCalledTimes(1);
+    // @ts-ignore - call private method second time within 300ms - should be debounced
+    card._toggleSwitch(SPEAKERS_A_ENTITY, true);
+    await card.updateComplete;
+    // Should NOT call service again due to debounce
+    expect(callService).toHaveBeenCalledTimes(1);
+  });
+
+  it("getCardSize includes speaker rows when speaker entities are configured (line 183)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({
+      type: "custom:rotel-amplifier-card",
+      entity: ENTITY,
+      show_settings: true,
+      speaker_a_entity: "switch.rotel_speaker_a",
+      speaker_b_entity: "switch.rotel_speaker_b",
+    } as never);
+    // Should include speaker block row
+    expect(card.getCardSize()).toBeGreaterThan(4);
+  });
+
+  it("_onDimmerKeyDown ArrowLeft branch called directly (line 1242)", async () => {
+    vi.useFakeTimers();
+    const { card, callService } = await createCard(
+      { show_settings: true, settings_entities: { dimmer: DIMMER_ENTITY } },
+      { dimmer: { state: "Medium", options: ["Low", "Medium", "High"] } },
+    );
+    // @ts-ignore - call private method directly with ArrowLeft
+    card._onDimmerKeyDown(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }), DIMMER_ENTITY);
+    await card.updateComplete;
+    // The debounced call will be scheduled, advance timers to execute it
+    await vi.advanceTimersByTimeAsync(300);
+    expect(callService).toHaveBeenCalledWith("select", "select_option", {
+      entity_id: DIMMER_ENTITY,
+      option: "Low",
+    });
+    vi.useRealTimers();
+  });
+
+  it("getCardSize includes row2 when tone_bypass or dimmer entities are configured (line 180)", () => {
+    const card = new RotelAmplifierCard() as RotelAmplifierCard;
+    card.setConfig({
+      type: "custom:rotel-amplifier-card",
+      entity: ENTITY,
+      show_settings: true,
+      settings_entities: { tone_bypass: TONE_BYPASS_ENTITY },
+    } as never);
+    // Should include row2
+    expect(card.getCardSize()).toBeGreaterThan(4);
+  });
+
+  it("_renderToneKnob uses cached tone bypass when not passed as parameter (line 879)", async () => {
+    const { card } = await createCard(
+      { show_settings: true, settings_entities: { bass: BASS_ENTITY, tone_bypass: TONE_BYPASS_ENTITY } },
+      { bass: { state: 2 }, tone_bypass: "on" },
+    );
+    const bassKnob = card.shadowRoot?.querySelector(".tone-knob-item .tone-knob");
+    expect(bassKnob?.classList.contains("disabled")).toBe(true);
   });
 });
 
@@ -1157,3 +1547,20 @@ function callServiceTimersPending(card: RotelAmplifierCard): boolean {
   // @ts-ignore
   return card._volumeDebounceTimer !== null || card._sourceSelectTimer !== null;
 }
+
+describe("coverage gap: config change clears timers", () => {
+  it("clears pending settings and tone timers on _config change", async () => {
+    const ENTITY = "media_player.rotel_ra1572";
+    const { card } = await createCard({});
+    // @ts-ignore
+    card._settingsDebounceTimers.set("e1", setTimeout(() => {}, 10000));
+    // @ts-ignore
+    card._toneDebounceTimers.set("e2", setTimeout(() => {}, 10000));
+    card.setConfig({ type: "custom:rotel-amplifier-card", entity: ENTITY } as never);
+    await card.updateComplete;
+    // @ts-ignore
+    expect(card._settingsDebounceTimers.size).toBe(0);
+    // @ts-ignore
+    expect(card._toneDebounceTimers.size).toBe(0);
+  });
+});
