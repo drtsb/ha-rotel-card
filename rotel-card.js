@@ -1695,7 +1695,7 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
                 <div class="settings-grid">
                   ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity)}
                   ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity)}
-                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity)}
+                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity, false)}
                 </div>
                 ${(toneBypassEntity || dimmerEntity) ? b `
                   <div class="settings-row2">
@@ -1855,10 +1855,10 @@ let RotelAmplifierCard = class RotelAmplifierCard extends i {
     `;
     }
     /** Render a compact metal tone knob (Bass/Treble/Balance) with bipolar SVG arc. */
-    _renderToneKnob(label, stateObj, entityId) {
+    _renderToneKnob(label, stateObj, entityId, bypassAffected = true) {
         if (!stateObj || !entityId)
             return A;
-        const toneBypassOn = this._isToneBypassOn();
+        const toneBypassOn = bypassAffected && this._isToneBypassOn();
         const on = this._isOn;
         const disabled = toneBypassOn || !on;
         const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";

@@ -638,7 +638,7 @@ export class RotelAmplifierCard extends LitElement {
                 <div class="settings-grid">
                   ${this._renderToneKnob(t("settings", "bass"), bassState, bassEntity)}
                   ${this._renderToneKnob(t("settings", "treble"), trebleState, trebleEntity)}
-                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity)}
+                  ${this._renderToneKnob(t("settings", "balance"), balanceState, balanceEntity, false)}
                 </div>
                 ${(toneBypassEntity || dimmerEntity) ? html`
                   <div class="settings-row2">
@@ -812,11 +812,12 @@ export class RotelAmplifierCard extends LitElement {
   private _renderToneKnob(
     label: string,
     stateObj: { state: string; attributes: Record<string, unknown> } | null,
-    entityId: string | undefined
+    entityId: string | undefined,
+    bypassAffected: boolean = true
   ) {
     if (!stateObj || !entityId) return nothing;
 
-    const toneBypassOn = this._isToneBypassOn();
+    const toneBypassOn = bypassAffected && this._isToneBypassOn();
     const on = this._isOn;
     const disabled = toneBypassOn || !on;
     const unavailable = stateObj.state === "unavailable" || stateObj.state === "unknown";
